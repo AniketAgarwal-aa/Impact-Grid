@@ -1,5 +1,6 @@
 from app.calculators import ImpactCalculator
 
+
 def test_change_size():
     # Test change size multipliers
     size, mult = ImpactCalculator._change_size(1.0)

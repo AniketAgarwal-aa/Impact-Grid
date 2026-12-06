@@ -1,20 +1,30 @@
 """
-Scheduled Reports Router
-CRUD for scheduled report configurations.
+Scheduled Reports Router (v6.0)
+Tenant-isolated CRUD and manual execution trigger for scheduled report configurations.
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..dependencies import get_current_user, require_pm_or_admin
-from ..models import ScheduledReport, User
+from ..dependencies import require_pm_or_admin
+from ..models import Project, ScheduledReport, User
+from ..services.authz import get_accessible_project_ids
 from ..utils.audit import log_audit
+from ..utils.email import _send
 
 router = APIRouter(prefix="/api/reports/scheduled", tags=["Scheduled Reports"])
+
+
+def _compute_next_run(frequency: str, now: datetime) -> datetime:
+    if frequency == "daily":
+        return now + timedelta(days=1)
+    if frequency == "monthly":
+        return now + timedelta(days=30)
+    return now + timedelta(weeks=1)
 
 
 @router.get("")
@@ -22,13 +32,13 @@ async def list_scheduled_reports(
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
-    company_id = current_user.company_id or 0
-    reports = (
-        db.query(ScheduledReport)
-        .filter(ScheduledReport.company_id == company_id)
-        .order_by(ScheduledReport.created_at.desc())
-        .all()
-    )
+    q = db.query(ScheduledReport)
+    if current_user.role != "admin":
+        if current_user.company_id is not None:
+            q = q.filter(ScheduledReport.company_id == current_user.company_id)
+        else:
+            q = q.filter(ScheduledReport.created_by == current_user.id)
+    reports = q.order_by(ScheduledReport.created_at.desc()).all()
     return [
         {
             "id": r.id,
@@ -51,24 +61,27 @@ async def create_scheduled_report(
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
-    company_id = current_user.company_id or 0
-    if not data.get("name") or not data.get("frequency"):
-        raise HTTPException(400, "name and frequency are required")
+    name = (data.get("name") or "").strip()
+    frequency = (data.get("frequency") or "").strip().lower()
+    if not name or frequency not in ("daily", "weekly", "monthly"):
+        raise HTTPException(400, "Valid name and frequency (daily|weekly|monthly) are required")
 
+    now = datetime.utcnow()
     report = ScheduledReport(
-        company_id=company_id,
-        name=data["name"],
-        frequency=data["frequency"],
+        company_id=current_user.company_id,
+        name=name,
+        frequency=frequency,
         recipients=json.dumps(data.get("recipients", [])),
         format=data.get("format", "pdf"),
         config=json.dumps(data.get("config", {})),
-        enabled=data.get("enabled", True),
+        enabled=bool(data.get("enabled", True)),
         created_by=current_user.id,
+        next_run_at=_compute_next_run(frequency, now),
     )
     db.add(report)
     db.commit()
     db.refresh(report)
-    log_audit(db, current_user.id, "CREATE", "scheduled_report", report.id)
+    log_audit(db, current_user.id, "CREATE", "scheduled_report", report.id, company_id=current_user.company_id)
     return {"id": report.id, "message": "Scheduled report created"}
 
 
@@ -82,6 +95,8 @@ async def update_scheduled_report(
     report = db.query(ScheduledReport).filter(ScheduledReport.id == report_id).first()
     if not report:
         raise HTTPException(404, "Report not found")
+    if current_user.role != "admin" and report.company_id != current_user.company_id and report.created_by != current_user.id:
+        raise HTTPException(403, "Access denied")
 
     if "name" in data:
         report.name = data["name"]
@@ -92,7 +107,7 @@ async def update_scheduled_report(
     if "format" in data:
         report.format = data["format"]
     if "enabled" in data:
-        report.enabled = data["enabled"]
+        report.enabled = bool(data["enabled"])
     if "config" in data:
         report.config = json.dumps(data["config"])
 
@@ -110,7 +125,45 @@ async def delete_scheduled_report(
     report = db.query(ScheduledReport).filter(ScheduledReport.id == report_id).first()
     if not report:
         raise HTTPException(404, "Report not found")
+    if current_user.role != "admin" and report.company_id != current_user.company_id and report.created_by != current_user.id:
+        raise HTTPException(403, "Access denied")
     db.delete(report)
     db.commit()
     log_audit(db, current_user.id, "DELETE", "scheduled_report", report_id)
     return {"message": "Report deleted"}
+
+
+@router.post("/{report_id}/run")
+async def run_scheduled_report_now(
+    report_id: int,
+    current_user: User = Depends(require_pm_or_admin),
+    db: Session = Depends(get_db),
+):
+    report = db.query(ScheduledReport).filter(ScheduledReport.id == report_id).first()
+    if not report:
+        raise HTTPException(404, "Report not found")
+    if current_user.role != "admin" and report.company_id != current_user.company_id and report.created_by != current_user.id:
+        raise HTTPException(403, "Access denied")
+
+    accessible = get_accessible_project_ids(db, current_user)
+    proj_count = (
+        db.query(Project).count()
+        if accessible is None
+        else len(accessible)
+    )
+    recipients = json.loads(report.recipients or "[]")
+    for email in recipients:
+        if isinstance(email, str) and "@" in email:
+            _send(
+                email,
+                f"Impact Grid Scheduled Report: {report.name}",
+                f"<h2>{report.name}</h2><p>Frequency: {report.frequency} | Format: {report.format}</p>"
+                f"<p>Active scoped projects: {proj_count}</p>",
+            )
+
+    now = datetime.utcnow()
+    report.last_run_at = now
+    report.next_run_at = _compute_next_run(report.frequency, now)
+    db.commit()
+    log_audit(db, current_user.id, "RUN", "scheduled_report", report_id)
+    return {"message": "Scheduled report executed", "recipients_notified": len(recipients)}

@@ -58,10 +58,16 @@ export function useWebSocket(): UseWebSocketReturn {
   );
 
   const connect = useCallback(() => {
-    if (!user?.id || !isAuthenticated) return;
+    const token = localStorage.getItem("access_token");
+    if (!user?.id || !isAuthenticated || !token) return;
     if (ws.current?.readyState === WebSocket.OPEN) return;
 
-    const url = `${WS_URL}/ws/${user.id}`;
+    const apiBase = import.meta.env.VITE_API_URL as string | undefined;
+    const baseWs = import.meta.env.VITE_WS_URL
+      || (apiBase && apiBase.startsWith("http")
+        ? `${apiBase.startsWith("https") ? "wss" : "ws"}://${new URL(apiBase).host}`
+        : `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`);
+    const url = `${baseWs}/ws/${user.id}?token=${encodeURIComponent(token)}`;
     const socket = new WebSocket(url);
     ws.current = socket;
 
@@ -85,7 +91,9 @@ export function useWebSocket(): UseWebSocketReturn {
           );
         }
         emit(event);
-      } catch {}
+      } catch {
+        // Ignore malformed WebSocket frames
+      }
     };
 
     socket.onclose = () => {

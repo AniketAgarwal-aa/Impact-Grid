@@ -2,8 +2,20 @@ import { useEffect, useState } from "react";
 import { api } from "@/services/api";
 import { ScrollText } from "lucide-react";
 
+interface AuditLogEntry {
+  id: number;
+  user_name: string;
+  user_email?: string;
+  action: string;
+  entity_type: string;
+  entity_id?: number;
+  ip_address?: string;
+  details?: string;
+  created_at: string;
+}
+
 export default function AuditLogs() {
-  const [logs, setLogs] = useState<any[]>([]);
+  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [filter, setFilter] = useState("");

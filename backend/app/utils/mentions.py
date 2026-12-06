@@ -1,5 +1,6 @@
-"""@mention parsing and notification helpers"""
+"""Tenant-scoped @mention parsing and notification helpers."""
 
+import html
 import re
 from typing import List
 
@@ -12,26 +13,28 @@ MENTION_PATTERN = re.compile(r"@([\w.+-]+@[\w.-]+\.\w+|[\w.-]+)")
 
 
 def extract_mentions(content: str) -> List[str]:
-    """Extract @mentions from comment content (email or name fragments)."""
     if not content:
         return []
     return list(dict.fromkeys(MENTION_PATTERN.findall(content)))
 
 
-def resolve_mentioned_users(db: Session, mentions: List[str], project_id: int | None = None) -> List[User]:
-    """Resolve mention strings to User records."""
+def resolve_mentioned_users(
+    db: Session,
+    mentions: List[str],
+    company_id: int | None = None,
+) -> List[User]:
+    """Resolve mention strings to active users within the same tenant company."""
     users: List[User] = []
-    seen = set()
+    seen: set[int] = set()
     for mention in mentions:
         mention = mention.strip()
+        q = db.query(User).filter(User.is_active == True)
+        if company_id is not None:
+            q = q.filter(User.company_id == company_id)
         if "@" in mention:
-            user = db.query(User).filter(User.email.ilike(mention)).first()
+            user = q.filter(User.email.ilike(mention)).first()
         else:
-            user = (
-                db.query(User)
-                .filter(User.full_name.ilike(f"%{mention}%"))
-                .first()
-            )
+            user = q.filter(User.full_name.ilike(f"%{mention}%")).first()
         if user and user.id not in seen:
             users.append(user)
             seen.add(user.id)
@@ -46,11 +49,13 @@ def notify_mentions(
     entity_type: str,
     entity_id: int,
     link: str,
+    company_id: int | None = None,
 ) -> None:
     mentions = extract_mentions(content)
     if not mentions:
         return
-    for user in resolve_mentioned_users(db, mentions):
+    scope_company = company_id if company_id is not None else author.company_id
+    for user in resolve_mentioned_users(db, mentions, company_id=scope_company):
         if user.id == author.id:
             continue
         db.add(
@@ -64,9 +69,9 @@ def notify_mentions(
         )
         _send(
             user.email,
-            f"You were mentioned in a discussion — Impact Grid",
-            f"<p><strong>{author.full_name}</strong> mentioned you:</p>"
-            f"<blockquote>{content[:500]}</blockquote>"
-            f"<p><a href='{link}'>View discussion</a></p>",
+            "You were mentioned in a discussion — Impact Grid",
+            f"<p><strong>{html.escape(author.full_name)}</strong> mentioned you:</p>"
+            f"<blockquote>{html.escape(content[:500])}</blockquote>"
+            f"<p><a href='{html.escape(link)}'>View discussion</a></p>",
         )
     db.commit()

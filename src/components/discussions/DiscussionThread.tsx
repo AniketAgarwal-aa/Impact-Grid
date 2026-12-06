@@ -1,7 +1,7 @@
 /**
  * Threaded discussion with @mentions
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/services/api";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/common/Toast";
@@ -109,17 +109,17 @@ export default function DiscussionThread({ entityType, entityId, title }: Props)
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const load = () => {
+  const load = useCallback(() => {
     api
       .getComments(entityType, entityId)
       .then((data) => setComments(Array.isArray(data) ? data : []))
       .catch(() => {})
       .finally(() => setLoading(false));
-  };
+  }, [entityType, entityId]);
 
   useEffect(() => {
     load();
-  }, [entityType, entityId]);
+  }, [load]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

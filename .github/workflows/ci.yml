@@ -1,0 +1,58 @@
+name: Impact Grid CI
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+    branches: [main, "release/**"]
+
+jobs:
+  backend:
+    name: Backend Lint, Alembic & Pytest
+    runs-on: ubuntu-latest
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      ENVIRONMENT: test
+      ENABLE_DEMO_SEED: "false"
+      SKIP_STARTUP_NETWORK: "true"
+      SECRET_KEY: ci-deterministic-secret-key-at-least-32-chars
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend & ML dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt numpy scipy scikit-learn networkx fpdf2 openpyxl pytest pytest-cov hypothesis ruff
+      - name: Ruff lint
+        working-directory: backend
+        run: ruff check app tests
+      - name: Alembic migration check
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:////tmp/ci_alembic.db
+        run: alembic upgrade head
+      - name: Pytest with coverage
+        working-directory: backend
+        run: pytest --cov=app --cov-report=term-missing -v
+      - name: ML artifact checksum & inference smoke test
+        working-directory: backend
+        run: |
+          python -c "from app.engines.hybrid_predictor import HybridPredictor; p = HybridPredictor(); res = p.predict_advisory(kloc=15.0, complexity='high', team_size=5, text='payment gateway refactor'); assert 'effort_advisory' in res and 'similarity' in res"
+
+  frontend:
+    name: Frontend Lint, Typecheck, Vitest & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

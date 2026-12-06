@@ -3,8 +3,7 @@ Impact Grid - Live Currency Service
 Fetches rates from exchangerate-api.com with DB fallback
 """
 
-import os
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict
 
 FALLBACK_RATES = {

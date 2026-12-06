@@ -64,10 +64,23 @@ const TREND_COLORS = {
   stable: "text-blue-500",
 };
 
+interface MLModelSummary {
+  name: string;
+  task: string;
+  model_name: string;
+  status: string;
+  artifact_size_kb: number;
+  sha256: string;
+  metrics: Record<string, number>;
+  domain_scope_note?: string;
+  note?: string;
+}
+
 export default function AdvancedAnalytics() {
   const [predictions, setPredictions] = useState<PredictionData | null>(null);
   const [anomalies, setAnomalies] = useState<AnomalyData | null>(null);
   const [usage, setUsage] = useState<UsageData | null>(null);
+  const [mlModels, setMlModels] = useState<MLModelSummary[]>([]);
   const [period, setPeriod] = useState<"week" | "month" | "quarter">("month");
   const [loading, setLoading] = useState(true);
 
@@ -75,14 +88,18 @@ export default function AdvancedAnalytics() {
     const load = async () => {
       setLoading(true);
       try {
-        const [p, a, u] = await Promise.allSettled([
-          api.get("/analytics/predictions?weeks=6"),
-          api.get("/analytics/anomalies"),
+        const [p, a, u, ml] = await Promise.allSettled([
+          api.get(`/analytics/predictions?weeks=6`),
+          api.get(`/analytics/anomalies`),
           api.get(`/analytics/usage?period=${period}`),
+          api.getMLModels(),
         ]);
         if (p.status === "fulfilled") setPredictions(p.value as PredictionData);
         if (a.status === "fulfilled") setAnomalies(a.value as AnomalyData);
         if (u.status === "fulfilled") setUsage(u.value as UsageData);
+        if (ml.status === "fulfilled") {
+          setMlModels(((ml.value as { models?: MLModelSummary[] }).models) || []);
+        }
       } finally {
         setLoading(false);
       }
@@ -261,6 +278,48 @@ export default function AdvancedAnalytics() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ML Model Registry & Evaluation Transparency */}
+      {mlModels.length > 0 && (
+        <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+          <div>
+            <h2 className="font-semibold">ML Model Registry & Evaluation Status</h2>
+            <p className="text-sm text-muted-foreground">
+              Validated models trained on deduplicated PROMISE / NASA SE benchmarks. Experimental models are excluded from production estimates.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {mlModels.map((m) => (
+              <div key={m.name} className="rounded-xl border border-border p-4 space-y-2 bg-accent/10">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-sm">{m.name}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
+                      m.status === "approved"
+                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                        : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                    }`}
+                  >
+                    {m.status}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Task: {m.task} · {m.model_name} · {m.artifact_size_kb} KB
+                </p>
+                <div className="text-xs font-mono bg-background/80 rounded-lg p-2 space-y-0.5">
+                  {Object.entries(m.metrics || {}).slice(0, 4).map(([k, v]) => (
+                    <div key={k} className="flex justify-between">
+                      <span>{k}</span>
+                      <span>{typeof v === "number" ? v.toFixed(4) : String(v)}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground">{m.domain_scope_note || m.note}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

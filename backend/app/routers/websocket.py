@@ -1,39 +1,85 @@
 """
-WebSocket Router
-Handles real-time connections: /ws/{user_id}
-Supports: room join/leave, typing indicators, comment broadcasting, notifications.
+Authenticated & Tenant-Scoped WebSocket Router (/ws/{user_id})
 """
 
 import json
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
+from ..auth import decode_token
+from ..database import SessionLocal
+from ..models import User
+from ..services.authz import (
+    assert_analysis_access,
+    assert_change_request_access,
+    assert_project_access,
+)
 from ..websocket_manager import manager
 
 router = APIRouter(tags=["WebSocket"])
 
 
-@router.websocket("/ws/{user_id}")
-async def websocket_endpoint(websocket: WebSocket, user_id: int):
-    """
-    Main WebSocket endpoint.
-    Client sends JSON messages with { "type": ..., "payload": ... }
+def _authorize_room(db, user: User, room: str) -> bool:
+    if ":" not in room:
+        return False
+    prefix, raw_id = room.split(":", 1)
+    try:
+        entity_id = int(raw_id)
+    except ValueError:
+        return False
+    try:
+        if prefix == "project":
+            assert_project_access(db, user, entity_id)
+            return True
+        if prefix == "analysis":
+            assert_analysis_access(db, user, entity_id)
+            return True
+        if prefix == "change_request":
+            assert_change_request_access(db, user, entity_id)
+            return True
+        if prefix == "user":
+            return entity_id == user.id
+    except Exception:
+        return False
+    return False
 
-    Supported message types (client → server):
-      - join_room      : { room: "analysis:42" }
-      - leave_room     : { room: "analysis:42" }
-      - typing_start   : { room: "...", user_name: "..." }
-      - typing_stop    : { room: "..." }
-      - ping           : {} → pong response
-    """
+
+@router.websocket("/ws/{user_id}")
+async def websocket_endpoint(
+    websocket: WebSocket,
+    user_id: int,
+    token: str | None = Query(default=None),
+):
+    raw_token = token
+    if not raw_token:
+        auth_header = websocket.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            raw_token = auth_header[7:].strip()
+
+    payload = decode_token(raw_token or "", expected_type="access")
+    if not payload or str(payload.get("sub")) != str(user_id):
+        await websocket.close(code=1008, reason="Unauthorized")
+        return
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user or not user.is_active:
+            await websocket.close(code=1008, reason="Unauthorized")
+            return
+        try:
+            prefs = json.loads(user.preferences or "{}")
+            active_jti = prefs.get("active_jti")
+        except (ValueError, TypeError):
+            active_jti = None
+        if active_jti and payload.get("jti") != active_jti:
+            await websocket.close(code=1008, reason="Session expired")
+            return
+    finally:
+        db.close()
+
     await manager.connect(websocket, user_id)
     try:
-        # Announce online presence to all
-        await manager.broadcast_all(
-            manager.make_event("user_online", {"user_id": user_id}),
-            exclude_user=user_id,
-        )
-        # Send current online count back to the newly connected user
         await manager.send_to_user(
             user_id,
             manager.make_event(
@@ -41,7 +87,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
                 {
                     "user_id": user_id,
                     "online_count": manager.connected_count(),
-                    "message": "Connected to ImpactSensei real-time server",
+                    "message": "Connected to Impact Grid real-time server",
                 },
             ),
         )
@@ -54,34 +100,42 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
                 continue
 
             msg_type = msg.get("type", "")
-            payload = msg.get("payload", {})
+            payload_data = msg.get("payload", {}) or {}
 
-            # ── Heartbeat ──────────────────────────────────────────────
             if msg_type == "ping":
                 await manager.send_to_user(
                     user_id, manager.make_event("pong", {"user_id": user_id})
                 )
 
-            # ── Room management ────────────────────────────────────────
             elif msg_type == "join_room":
-                room = payload.get("room", "")
-                if room:
-                    manager.join_room(user_id, room)
-                    # Announce presence to room members
-                    await manager.broadcast_to_room(
-                        room,
-                        manager.make_event(
-                            "user_joined_room",
-                            {
-                                "user_id": user_id,
-                                "room": room,
-                                "viewers": manager.get_room_users(room),
-                            },
-                        ),
+                room = str(payload_data.get("room", ""))
+                db_check = SessionLocal()
+                try:
+                    u = db_check.query(User).filter(User.id == user_id).first()
+                    allowed = u is not None and _authorize_room(db_check, u, room)
+                finally:
+                    db_check.close()
+                if not allowed:
+                    await manager.send_to_user(
+                        user_id,
+                        manager.make_event("error", {"detail": "Room access denied", "room": room}),
                     )
+                    continue
+                manager.join_room(user_id, room)
+                await manager.broadcast_to_room(
+                    room,
+                    manager.make_event(
+                        "user_joined_room",
+                        {
+                            "user_id": user_id,
+                            "room": room,
+                            "viewers": manager.get_room_users(room),
+                        },
+                    ),
+                )
 
             elif msg_type == "leave_room":
-                room = payload.get("room", "")
+                room = str(payload_data.get("room", ""))
                 if room:
                     manager.leave_room(user_id, room)
                     await manager.broadcast_to_room(
@@ -96,64 +150,29 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int):
                         ),
                     )
 
-            # ── Typing indicators ──────────────────────────────────────
             elif msg_type == "typing_start":
-                room = payload.get("room", "")
-                if room:
+                room = str(payload_data.get("room", ""))
+                if room and room in manager.user_rooms.get(user_id, set()):
                     await manager.broadcast_to_room(
                         room,
                         manager.make_event(
                             "typing_start",
                             {
                                 "user_id": user_id,
-                                "user_name": payload.get("user_name", f"User {user_id}"),
+                                "user_name": payload_data.get("user_name", f"User {user_id}"),
                             },
                         ),
                         exclude_user=user_id,
                     )
 
             elif msg_type == "typing_stop":
-                room = payload.get("room", "")
-                if room:
+                room = str(payload_data.get("room", ""))
+                if room and room in manager.user_rooms.get(user_id, set()):
                     await manager.broadcast_to_room(
                         room,
                         manager.make_event("typing_stop", {"user_id": user_id}),
                         exclude_user=user_id,
                     )
 
-            # ── Live cursor tracking ───────────────────────────────────────
-            elif msg_type == "cursor_move":
-                room = payload.get("room", "")
-                if room:
-                    await manager.broadcast_to_room(
-                        room,
-                        manager.make_event(
-                            "cursor_move",
-                            {
-                                "user_id": user_id,
-                                "x": payload.get("x"),
-                                "y": payload.get("y"),
-                                "user_name": payload.get("user_name", f"User {user_id}"),
-                                "color": payload.get("color", "#3B82F6"),
-                            },
-                        ),
-                        exclude_user=user_id,
-                    )
-
-            # ── Direct message ─────────────────────────────────────────
-            elif msg_type == "direct_message":
-                target_id = payload.get("target_user_id")
-                if target_id:
-                    await manager.send_to_user(
-                        int(target_id),
-                        manager.make_event(
-                            "direct_message",
-                            {"from_user_id": user_id, "content": payload.get("content", "")},
-                        ),
-                    )
-
     except WebSocketDisconnect:
         manager.disconnect(user_id)
-        await manager.broadcast_all(
-            manager.make_event("user_offline", {"user_id": user_id})
-        )

@@ -2,15 +2,14 @@ import os
 import sys
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config, pool
-
 from alembic import context
+from sqlalchemy import engine_from_config, pool
 
 # Ensure `app` package is importable when running alembic from backend/
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from app.database import Base, DATABASE_URL  # noqa: E402
-import app.models  # noqa: F401, E402 — register models on metadata
+import app.models  # noqa: F401, E402
 
 config = context.config
 
@@ -19,8 +18,10 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# Prefer DATABASE_URL from environment over alembic.ini
-config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
+db_url = os.getenv("DATABASE_URL") or DATABASE_URL
+if db_url.startswith("postgres://"):
+    db_url = db_url.replace("postgres://", "postgresql://", 1)
+config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
@@ -38,7 +39,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = DATABASE_URL
+    section["sqlalchemy.url"] = db_url
     connectable = engine_from_config(
         section,
         prefix="sqlalchemy.",

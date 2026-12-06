@@ -1,0 +1,27 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    ports:
+      - "5000:5000"
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: sqlite:////app/backend/impact_grid.db
+      ENABLE_DEMO_SEED: "true"
+      CORS_ORIGINS: "http://localhost:8080,http://127.0.0.1:8080"
+      SECRET_KEY: local-docker-dev-secret-change-in-production
+    volumes:
+      - backend_data:/app/backend
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  backend_data:

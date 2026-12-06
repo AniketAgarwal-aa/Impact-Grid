@@ -1,37 +1,36 @@
 """
-ImpactSensei v5.0 - Auth Router
-Registration defaults to role='client'
+Impact Grid v6.0 - Auth Router
+Supports registration, email OTP verification, password/2FA login,
+single-device session enforcement, and atomic refresh token rotation with replay detection.
 """
 
-from datetime import datetime, timedelta
 import json
 import time
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
 
 from ..auth import (
     create_access_token,
     create_refresh_token,
     decode_token,
-    generate_reset_token,
     generate_verification_token,
     hash_password,
     verify_password,
 )
 from ..database import get_db
 from ..dependencies import get_current_user
+from ..models import TFASecret, User, UserSession
 from ..real_ip import get_client_ip
-from ..models import User, UserSession
 from ..schemas import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
     RefreshTokenRequest,
     ResendVerificationRequest,
     ResetPasswordRequest,
-    UserLogin,
     UserProfileUpdate,
     UserRegister,
     VerifyEmailRequest,
@@ -42,6 +41,7 @@ from ..utils.email import (
     send_verification_email,
     send_welcome_email,
 )
+from .tfa import verify_user_2fa_code
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -52,6 +52,7 @@ _login_attempt_cache: dict[str, list[float]] = {}
 VERIFY_CODE_TTL_MINUTES = 15
 RESEND_MIN_SECONDS = 60
 RESEND_MAX_PER_HOUR = 3
+RESET_CODE_TTL_MINUTES = 10
 
 
 def _require_email_verification(db: Session) -> bool:
@@ -67,8 +68,9 @@ def _require_email_verification(db: Session) -> bool:
 
 def _load_prefs(user: User) -> dict:
     try:
-        return json.loads(user.preferences or "{}")
-    except Exception:
+        parsed = json.loads(user.preferences or "{}")
+        return parsed if isinstance(parsed, dict) else {}
+    except (ValueError, TypeError):
         return {}
 
 
@@ -92,17 +94,15 @@ def _can_resend_verification(user: User) -> tuple[bool, str | None]:
     meta = (prefs.get("email_verification") or {}) if isinstance(prefs, dict) else {}
     now = datetime.utcnow()
 
-    # cooldown
     last_sent_raw = meta.get("last_sent_at")
     if last_sent_raw:
         try:
             last_sent = datetime.fromisoformat(last_sent_raw)
             if (now - last_sent).total_seconds() < RESEND_MIN_SECONDS:
                 return False, "Please wait before requesting another code."
-        except Exception:
+        except ValueError:
             pass
 
-    # per-hour window
     window_start_raw = meta.get("window_start_at")
     count = int(meta.get("send_count") or 0)
     if window_start_raw:
@@ -111,7 +111,7 @@ def _can_resend_verification(user: User) -> tuple[bool, str | None]:
             if (now - window_start).total_seconds() >= 3600:
                 window_start = now
                 count = 0
-        except Exception:
+        except ValueError:
             window_start = now
             count = 0
     else:
@@ -133,39 +133,47 @@ def _verification_not_expired(user: User) -> bool:
     meta = (prefs.get("email_verification") or {}) if isinstance(prefs, dict) else {}
     expires_raw = meta.get("expires_at")
     if not expires_raw:
-        # Back-compat: if no expiry stored, treat as valid.
         return True
     try:
         expires = datetime.fromisoformat(expires_raw)
         return expires >= datetime.utcnow()
-    except Exception:
+    except ValueError:
         return True
+
+
+def _is_2fa_enabled(db: Session, user: User) -> bool:
+    row = db.query(TFASecret).filter(TFASecret.user_id == user.id).first()
+    if row:
+        return bool(row.enabled and row.secret)
+    prefs = _load_prefs(user)
+    tfa_data = prefs.get("tfa", {}) if isinstance(prefs, dict) else {}
+    return bool(tfa_data.get("enabled") and tfa_data.get("secret"))
 
 
 @router.post("/register")
 async def register(data: UserRegister, request: Request, db: Session = Depends(get_db)):
-    existing = db.query(User).filter(User.email == data.email).first()
+    normalized_email = data.email.strip().lower()
+    existing = db.query(User).filter(User.email == normalized_email).first()
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
 
     verification_token = generate_verification_token()
-
     user = User(
-        email=data.email,
+        email=normalized_email,
+        original_email=normalized_email,
         password_hash=hash_password(data.password),
-        full_name=data.full_name,
+        full_name=data.full_name.strip(),
         designation=data.designation,
         email_verification_token=verification_token,
-        is_verified=False,  # Always require verification for self-registered users
-        role="unknown",  # Role is unknown until admin verifies
+        is_verified=False,
+        role="unknown",
     )
     _set_verification_meta(user)
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    # Always send verification email; falls back to console if SMTP not configured
-    send_verification_email(data.email, verification_token)
+    send_verification_email(normalized_email, verification_token)
 
     log_audit(
         db,
@@ -173,7 +181,8 @@ async def register(data: UserRegister, request: Request, db: Session = Depends(g
         "REGISTER",
         "user",
         user.id,
-        details=f"New user: {data.email} (role: client, pending email verification)",
+        ip_address=get_client_ip(request),
+        details=f"New user: {normalized_email} (pending email verification & admin role assignment)",
     )
 
     return {
@@ -184,21 +193,20 @@ async def register(data: UserRegister, request: Request, db: Session = Depends(g
     }
 
 
-from pydantic import BaseModel
-from typing import Optional as _Optional
-
 class LoginRequest(BaseModel):
     email: str
-    password: _Optional[str] = None  # Not required when tfa_mode=True
+    password: str | None = None
     remember_me: bool = False
-    tfa_mode: bool = False           # True = login with TOTP code only (no password)
-    tfa_code: _Optional[str] = None  # TOTP code from authenticator app
-    login_role: _Optional[str] = None  # Expected role from login tab (admin/project_manager/client)
+    tfa_mode: bool = False
+    tfa_code: str | None = None
+    login_role: str | None = None
+
 
 @router.post("/login")
 async def login(data: LoginRequest, request: Request, db: Session = Depends(get_db)):
     client_ip = get_client_ip(request)
-    attempt_key = f"{client_ip}:{data.email.lower()}"
+    email_norm = data.email.strip().lower()
+    attempt_key = f"{client_ip}:{email_norm}"
     now = time.time()
     recent_attempts = [
         ts for ts in _login_attempt_cache.get(attempt_key, []) if (now - ts) < LOGIN_WINDOW_SECONDS
@@ -211,17 +219,14 @@ async def login(data: LoginRequest, request: Request, db: Session = Depends(get_
             detail=f"Too many login attempts. Try again in {max(retry_after, 1)} seconds.",
         )
 
-    user = db.query(User).filter(User.email == data.email).first()
+    user = db.query(User).filter(User.email == email_norm).first()
 
-    # ── Authentication: password OR 2FA-only mode ──
     if data.tfa_mode:
-        # 2FA-only mode: user skips password, must provide a valid TOTP code
         if not user:
             recent_attempts.append(now)
             _login_attempt_cache[attempt_key] = recent_attempts
             raise HTTPException(status_code=401, detail="Invalid email or 2FA code")
     else:
-        # Normal password-based auth
         if not data.password:
             raise HTTPException(status_code=400, detail="Password is required")
         if not user or not verify_password(data.password, user.password_hash):
@@ -234,59 +239,40 @@ async def login(data: LoginRequest, request: Request, db: Session = Depends(get_
             status_code=403,
             detail="Account is deactivated. Contact your administrator.",
         )
-    # Block users with unknown/null roles - require admin verification
     if not user.role or user.role == "unknown":
         raise HTTPException(
             status_code=403,
             detail="Account pending admin verification. Please contact your administrator.",
         )
-    # Always require email verification before allowing login.
     if not user.is_verified:
         raise HTTPException(
-            status_code=403, detail="Email not verified. Please check your inbox and enter the verification code."
+            status_code=403,
+            detail="Email not verified. Please check your inbox and enter the verification code.",
         )
 
-    # ── Role-tab enforcement ──
-    # Ensure the user is logging in via the correct role tab
-    if data.login_role and data.login_role != "auto":
-        if user.role != data.login_role:
-            raise HTTPException(
-                status_code=403,
-                detail=f"This account does not have the '{data.login_role.replace('_', ' ')}' role. Please use the correct login tab.",
-            )
+    if data.login_role and data.login_role != "auto" and user.role != data.login_role:
+        raise HTTPException(
+            status_code=403,
+            detail=f"This account does not have the '{data.login_role.replace('_', ' ')}' role. Please use the correct login tab.",
+        )
 
-    try:
-        prefs = json.loads(user.preferences or "{}")
-        tfa_enabled = bool((prefs.get("tfa") or {}).get("enabled"))
-    except Exception:
-        tfa_enabled = False
-        prefs = {}
-
-    # ── 2FA verification ──
-    tfa_data = prefs.get("tfa", {})
-    secret = tfa_data.get("secret")
-
+    tfa_enabled = _is_2fa_enabled(db, user)
     if data.tfa_mode:
-        # Must have 2FA set up and provide a valid code
-        if not tfa_enabled or not secret:
+        if not tfa_enabled:
             raise HTTPException(status_code=400, detail="2FA is not set up for this account")
-        import pyotp
-        totp = pyotp.TOTP(secret)
-        if not data.tfa_code or not totp.verify(data.tfa_code, valid_window=1):
+        if not data.tfa_code or not verify_user_2fa_code(user, data.tfa_code, db):
             recent_attempts.append(now)
             _login_attempt_cache[attempt_key] = recent_attempts
             raise HTTPException(status_code=401, detail="Invalid email or 2FA code")
     elif tfa_enabled:
-        # Password login with 2FA enabled: also require the TOTP code
         if not data.tfa_code:
             raise HTTPException(
-                status_code=400, detail="2FA code required. Please enter your TOTP code from your authenticator app."
+                status_code=400,
+                detail="2FA code required. Please enter your TOTP code from your authenticator app.",
             )
-        if not secret:
-            raise HTTPException(status_code=400, detail="2FA not properly configured. Contact your administrator.")
-        import pyotp
-        totp = pyotp.TOTP(secret)
-        if not totp.verify(data.tfa_code, valid_window=1):
+        if not verify_user_2fa_code(user, data.tfa_code, db):
+            recent_attempts.append(now)
+            _login_attempt_cache[attempt_key] = recent_attempts
             raise HTTPException(status_code=400, detail="Invalid 2FA code")
 
     token_data = {
@@ -296,59 +282,68 @@ async def login(data: LoginRequest, request: Request, db: Session = Depends(get_
         "tfa_verified": True,
     }
     access_token, access_jti = create_access_token(token_data)
-    refresh_token = create_refresh_token(token_data)
+    refresh_days = 30 if data.remember_me else 7
+    refresh_token = create_refresh_token(token_data, expires_days=refresh_days)
 
-    # Invalidate all other sessions for this user (single device login)
+    # Single-device session enforcement
     db.query(UserSession).filter(UserSession.user_id == user.id).delete()
-    
-    # Store active_jti in user preferences to invalidate older access tokens
+    prefs = _load_prefs(user)
     prefs["active_jti"] = access_jti
-    user.preferences = json.dumps(prefs)
-    
-    user.last_login = datetime.utcnow()
-    db.commit()
-    _login_attempt_cache.pop(attempt_key, None)
+    _save_prefs(user, prefs)
 
-    ip = get_client_ip(request)
+    user.last_login = datetime.utcnow()
     session_duration = timedelta(days=30) if data.remember_me else timedelta(days=1)
     session = UserSession(
         user_id=user.id,
         token=refresh_token,
-        ip_address=ip,
+        ip_address=client_ip,
         user_agent=request.headers.get("user-agent"),
         expires_at=datetime.utcnow() + session_duration,
     )
     db.add(session)
     db.commit()
-    log_audit(db, user.id, "LOGIN", "user", user.id, ip_address=ip)
+    _login_attempt_cache.pop(attempt_key, None)
 
-    response_data = {
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "requires_2fa": tfa_enabled,
-        "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": user.role,
-            "avatar_url": user.avatar_url,
-            "department": user.department,
-            "designation": user.designation,
-            "company_id": user.company_id,
-            "is_verified": user.is_verified,
-            "force_password_change": user.force_password_change,
-        },
-    }
-    return JSONResponse(content=response_data)
+    log_audit(db, user.id, "LOGIN", "user", user.id, ip_address=client_ip, company_id=user.company_id)
+
+    return JSONResponse(
+        content={
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "requires_2fa": tfa_enabled,
+            "token_type": "bearer",
+            "user": {
+                "id": user.id,
+                "email": user.email,
+                "full_name": user.full_name,
+                "role": user.role,
+                "avatar_url": user.avatar_url,
+                "department": user.department,
+                "designation": user.designation,
+                "company_id": user.company_id,
+                "client_id": user.client_id,
+                "is_verified": user.is_verified,
+                "force_password_change": user.force_password_change,
+            },
+        }
+    )
 
 
 @router.post("/refresh")
-async def refresh_token(data: RefreshTokenRequest, db: Session = Depends(get_db)):
-    payload = decode_token(data.refresh_token)
-    if not payload or payload.get("type") != "refresh":
+async def refresh_token(
+    data: RefreshTokenRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    payload = decode_token(data.refresh_token, expected_type="refresh")
+    if not payload:
         raise HTTPException(status_code=401, detail="Invalid refresh token")
-    user = db.query(User).filter(User.id == int(payload.get("sub", 0))).first()
+    try:
+        uid = int(payload.get("sub", 0))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+
+    user = db.query(User).filter(User.id == uid).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="User not found or inactive")
     if _require_email_verification(db) and not user.is_verified:
@@ -363,7 +358,23 @@ async def refresh_token(data: RefreshTokenRequest, db: Session = Depends(get_db)
         .first()
     )
     if not session:
-        raise HTTPException(status_code=401, detail="Refresh token has been rotated")
+        # Replay / rotated token reuse: revoke active sessions for safety
+        db.query(UserSession).filter(UserSession.user_id == user.id).delete()
+        prefs = _load_prefs(user)
+        prefs.pop("active_jti", None)
+        _save_prefs(user, prefs)
+        db.commit()
+        log_audit(
+            db,
+            user.id,
+            "SECURITY_REFRESH_REPLAY",
+            "user",
+            user.id,
+            ip_address=get_client_ip(request),
+            details="Detected reuse of rotated/revoked refresh token; revoked all sessions",
+        )
+        raise HTTPException(status_code=401, detail="Refresh token has been rotated or revoked")
+
     if session.expires_at and session.expires_at < datetime.utcnow():
         db.delete(session)
         db.commit()
@@ -375,11 +386,17 @@ async def refresh_token(data: RefreshTokenRequest, db: Session = Depends(get_db)
         "role": user.role,
         "tfa_verified": payload.get("tfa_verified") is True,
     }
-    new_access = create_access_token(token_data)
+    new_access, new_jti = create_access_token(token_data)
     new_refresh = create_refresh_token(token_data)
+
     session.token = new_refresh
     session.expires_at = datetime.utcnow() + timedelta(days=7)
+    prefs = _load_prefs(user)
+    prefs["active_jti"] = new_jti
+    _save_prefs(user, prefs)
+    user.last_login = datetime.utcnow()
     db.commit()
+
     return {
         "access_token": new_access,
         "refresh_token": new_refresh,
@@ -392,6 +409,9 @@ async def logout(
     current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
     db.query(UserSession).filter(UserSession.user_id == current_user.id).delete()
+    prefs = _load_prefs(current_user)
+    prefs.pop("active_jti", None)
+    _save_prefs(current_user, prefs)
     db.commit()
     log_audit(db, current_user.id, "LOGOUT", "user", current_user.id)
     return {"message": "Logged out successfully"}
@@ -399,7 +419,6 @@ async def logout(
 
 @router.post("/verify-email")
 async def verify_email(data: VerifyEmailRequest, db: Session = Depends(get_db)):
-    # Support verifying with token only (6-digit code) without requiring auth.
     user = db.query(User).filter(User.email_verification_token == data.token).first()
     if not user:
         raise HTTPException(status_code=400, detail="Invalid verification code")
@@ -407,9 +426,8 @@ async def verify_email(data: VerifyEmailRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Verification code expired")
     user.is_verified = True
     user.email_verification_token = None
-    # Clear meta in prefs
     prefs = _load_prefs(user)
-    if isinstance(prefs, dict) and "email_verification" in prefs:
+    if "email_verification" in prefs:
         prefs.pop("email_verification", None)
         _save_prefs(user, prefs)
     db.commit()
@@ -422,11 +440,9 @@ async def verify_email(data: VerifyEmailRequest, db: Session = Depends(get_db)):
 async def resend_verification(
     data: ResendVerificationRequest, db: Session = Depends(get_db)
 ):
-    user = db.query(User).filter(User.email == data.email).first()
+    user = db.query(User).filter(User.email == data.email.strip().lower()).first()
     if not user or user.is_verified:
-        return {
-            "message": "If the email exists and is unverified, a code has been sent."
-        }
+        return {"message": "If the email exists and is unverified, a code has been sent."}
     if not _require_email_verification(db):
         return {"message": "Email verification is not required."}
     ok, reason = _can_resend_verification(user)
@@ -436,22 +452,19 @@ async def resend_verification(
     user.email_verification_token = token
     _set_verification_meta(user)
     db.commit()
-    send_verification_email(data.email, token)
+    send_verification_email(user.email, token)
     return {"message": "Verification email sent"}
-
-
-RESET_CODE_TTL_MINUTES = 10
 
 
 @router.post("/forgot-password")
 async def forgot_password(data: ForgotPasswordRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == data.email).first()
+    user = db.query(User).filter(User.email == data.email.strip().lower()).first()
     if user:
         token = generate_verification_token()
         user.password_reset_token = token
         user.password_reset_expires = datetime.utcnow() + timedelta(minutes=RESET_CODE_TTL_MINUTES)
         db.commit()
-        send_password_reset_email(data.email, token)
+        send_password_reset_email(user.email, token)
     return {"message": "If the email exists, a reset code has been sent."}
 
 
@@ -466,6 +479,11 @@ async def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_d
     user.password_reset_token = None
     user.password_reset_expires = None
     user.force_password_change = False
+    # Invalidate existing sessions on password reset
+    db.query(UserSession).filter(UserSession.user_id == user.id).delete()
+    prefs = _load_prefs(user)
+    prefs.pop("active_jti", None)
+    _save_prefs(user, prefs)
     db.commit()
     log_audit(db, user.id, "RESET_PASSWORD", "user", user.id)
     return {"message": "Password reset successfully."}

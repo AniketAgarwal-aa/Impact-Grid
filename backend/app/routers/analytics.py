@@ -1,17 +1,13 @@
 """
-Advanced Analytics Router
-- Historical trend predictions (linear regression)
-- Sprint risk forecasting
-- Anomaly detection (Z-score)
-- Sentiment analysis (VADER)
-- Usage analytics
+Advanced Analytics Router (v6.0)
+Tenant-isolated historical trends, sprint risk forecasts, Z-score anomalies, VADER sentiment, and usage metrics.
 """
 
 import math
 from datetime import datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -26,14 +22,17 @@ from ..models import (
     Requirement,
     User,
 )
+from ..services.authz import (
+    assert_analysis_access,
+    assert_change_request_access,
+    assert_project_access,
+    get_accessible_project_ids,
+)
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
 
 
-# ── Linear regression helper ──────────────────────────────────────────────────
-
 def _linear_regression(x: list[float], y: list[float]) -> tuple[float, float]:
-    """Returns (slope, intercept)."""
     n = len(x)
     if n < 2:
         return 0.0, y[0] if y else 0.0
@@ -58,7 +57,23 @@ def _z_scores(values: list[float]) -> list[float]:
     return [(v - mean) / std for v in values]
 
 
-# ── Historical Trend Predictions ──────────────────────────────────────────────
+def _scoped_analyses_query(db: Session, user: User, project_id: int | None):
+    q = (
+        db.query(ImpactAnalysis)
+        .join(ChangeRequest, ChangeRequest.id == ImpactAnalysis.change_request_id)
+        .join(Requirement, Requirement.id == ChangeRequest.requirement_id)
+    )
+    if project_id is not None:
+        assert_project_access(db, user, project_id)
+        return q.filter(Requirement.project_id == project_id)
+
+    accessible = get_accessible_project_ids(db, user)
+    if accessible is not None:
+        if not accessible:
+            return None
+        q = q.filter(Requirement.project_id.in_(accessible))
+    return q
+
 
 @router.get("/predictions")
 async def historical_predictions(
@@ -67,23 +82,18 @@ async def historical_predictions(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Linear regression on past risk scores → forecast next N weeks."""
-    q = db.query(ImpactAnalysis).filter(ImpactAnalysis.risk_score.isnot(None))
-    if project_id:
-        # Filter by project via change_request → requirement → project
-        cr_ids = (
-            db.query(ChangeRequest.id)
-            .join(Requirement, Requirement.id == ChangeRequest.requirement_id)
-            .filter(Requirement.project_id == project_id)
-            .subquery()
-        )
-        q = q.filter(ImpactAnalysis.change_request_id.in_(cr_ids))
+    q = _scoped_analyses_query(db, current_user, project_id)
+    if q is None:
+        return {"history": [], "forecast": [], "message": "No accessible data yet"}
 
-    analyses = q.order_by(ImpactAnalysis.created_at).all()
+    analyses = (
+        q.filter(ImpactAnalysis.risk_score.isnot(None))
+        .order_by(ImpactAnalysis.created_at)
+        .all()
+    )
     if not analyses:
         return {"history": [], "forecast": [], "message": "No data yet"}
 
-    # Group by week
     weekly: dict[int, list[int]] = {}
     base = analyses[0].created_at or datetime.utcnow()
     for a in analyses:
@@ -92,7 +102,6 @@ async def historical_predictions(
 
     weeks_x = sorted(weekly.keys())
     weeks_y = [sum(weekly[w]) / len(weekly[w]) for w in weeks_x]
-
     slope, intercept = _linear_regression([float(x) for x in weeks_x], weeks_y)
 
     history = [
@@ -107,16 +116,14 @@ async def historical_predictions(
     last_week = weeks_x[-1] if weeks_x else 0
     forecast = []
     for fw in range(1, weeks + 1):
-        predicted = round(slope * (last_week + fw) + intercept, 1)
-        predicted = max(0.0, min(100.0, predicted))
-        confidence = max(60, 95 - fw * 5)
+        predicted = max(0.0, min(100.0, round(slope * (last_week + fw) + intercept, 1)))
         forecast.append(
             {
                 "week": last_week + fw,
                 "predicted_risk": predicted,
-                "confidence": confidence,
                 "date": (base + timedelta(weeks=last_week + fw)).strftime("%Y-%m-%d"),
                 "trend": "rising" if slope > 1 else "falling" if slope < -1 else "stable",
+                "note": "Assumption-based linear trend projection; not a calibrated probability.",
             }
         )
 
@@ -128,8 +135,6 @@ async def historical_predictions(
     }
 
 
-# ── Sprint Risk Forecasting ───────────────────────────────────────────────────
-
 @router.get("/forecast/sprints")
 async def sprint_forecast(
     project_id: int | None = Query(None),
@@ -137,28 +142,14 @@ async def sprint_forecast(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Forecast risk for upcoming 2-week sprints."""
-    q = db.query(ImpactAnalysis)
-    if project_id:
-        cr_ids = (
-            db.query(ChangeRequest.id)
-            .join(Requirement, Requirement.id == ChangeRequest.requirement_id)
-            .filter(Requirement.project_id == project_id)
-            .subquery()
-        )
-        q = q.filter(ImpactAnalysis.change_request_id.in_(cr_ids))
-
-    recent = q.order_by(ImpactAnalysis.created_at.desc()).limit(20).all()
-    avg_risk = (
-        sum(int(a.risk_score or 0) for a in recent) / len(recent) if recent else 50
-    )
-    freq = len(recent) / max(1, (sprints * 2))  # changes per week estimate
+    q = _scoped_analyses_query(db, current_user, project_id)
+    recent = q.order_by(ImpactAnalysis.created_at.desc()).limit(20).all() if q is not None else []
+    avg_risk = sum(int(a.risk_score or 0) for a in recent) / len(recent) if recent else 0.0
+    freq = len(recent) / max(1, (sprints * 2))
 
     result = []
     for s in range(1, sprints + 1):
-        # Simple decay model: risk moderates over time unless frequency is high
-        predicted = round(avg_risk * (1 + (freq - 1) * 0.05 * s), 1)
-        predicted = max(0.0, min(100.0, predicted))
+        predicted = max(0.0, min(100.0, round(avg_risk * (1 + (freq - 1) * 0.05 * s), 1)))
         level = (
             "critical" if predicted >= 75
             else "high" if predicted >= 55
@@ -176,11 +167,8 @@ async def sprint_forecast(
                 "estimated_changes": round(freq * 2),
             }
         )
-
     return {"sprints": result, "base_avg_risk": round(avg_risk, 1)}
 
-
-# ── Anomaly Detection ─────────────────────────────────────────────────────────
 
 @router.get("/anomalies")
 async def detect_anomalies(
@@ -189,16 +177,9 @@ async def detect_anomalies(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Detect cost spikes, time overruns, and risk surges using Z-score."""
-    q = db.query(ImpactAnalysis)
-    if project_id:
-        cr_ids = (
-            db.query(ChangeRequest.id)
-            .join(Requirement, Requirement.id == ChangeRequest.requirement_id)
-            .filter(Requirement.project_id == project_id)
-            .subquery()
-        )
-        q = q.filter(ImpactAnalysis.change_request_id.in_(cr_ids))
+    q = _scoped_analyses_query(db, current_user, project_id)
+    if q is None:
+        return {"anomalies": [], "message": "Need at least 3 analyses for detection"}
 
     analyses = q.order_by(ImpactAnalysis.created_at).all()
     if len(analyses) < 3:
@@ -216,18 +197,11 @@ async def detect_anomalies(
     for i, a in enumerate(analyses):
         detected: list[dict[str, Any]] = []
         if abs(cost_z[i]) >= threshold:
-            detected.append(
-                {"type": "cost_spike", "value": costs[i], "z_score": round(cost_z[i], 2)}
-            )
+            detected.append({"type": "cost_spike", "value": costs[i], "z_score": round(cost_z[i], 2)})
         if abs(time_z[i]) >= threshold:
-            detected.append(
-                {"type": "time_overrun", "value": times[i], "z_score": round(time_z[i], 2)}
-            )
+            detected.append({"type": "time_overrun", "value": times[i], "z_score": round(time_z[i], 2)})
         if abs(risk_z[i]) >= threshold:
-            detected.append(
-                {"type": "risk_surge", "value": risks[i], "z_score": round(risk_z[i], 2)}
-            )
-
+            detected.append({"type": "risk_surge", "value": risks[i], "z_score": round(risk_z[i], 2)})
         if detected:
             anomalies.append(
                 {
@@ -236,11 +210,7 @@ async def detect_anomalies(
                     "change_size": a.change_size,
                     "risk_level": a.risk_level,
                     "anomalies": detected,
-                    "severity": (
-                        "critical"
-                        if any(abs(d["z_score"]) >= 3 for d in detected)
-                        else "warning"
-                    ),
+                    "severity": "critical" if any(abs(d["z_score"]) >= 3 for d in detected) else "warning",
                 }
             )
 
@@ -251,29 +221,20 @@ async def detect_anomalies(
     }
 
 
-# ── Sentiment Analysis (VADER) ────────────────────────────────────────────────
-
 @router.post("/sentiment")
 async def analyze_sentiment(
     payload: dict,
     current_user: User = Depends(get_current_user),
 ):
-    """Analyze sentiment of provided text using VADER."""
-    try:
-        from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+    from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
-        analyzer = SentimentIntensityAnalyzer()
-    except ImportError:
-        return {"error": "vaderSentiment not installed", "sentiment": "neutral", "scores": {}}
-
+    analyzer = SentimentIntensityAnalyzer()
     text = payload.get("text", "")
     if not text:
         return {"sentiment": "neutral", "scores": {}, "compound": 0}
-
     scores = analyzer.polarity_scores(text)
     compound = scores["compound"]
     sentiment = "positive" if compound >= 0.05 else "negative" if compound <= -0.05 else "neutral"
-
     return {
         "sentiment": sentiment,
         "compound": round(compound, 4),
@@ -282,7 +243,7 @@ async def analyze_sentiment(
             "negative": round(scores["neg"], 3),
             "neutral": round(scores["neu"], 3),
         },
-        "label": "😊 Positive" if sentiment == "positive" else "😟 Negative" if sentiment == "negative" else "😐 Neutral",
+        "label": "Positive" if sentiment == "positive" else "Negative" if sentiment == "negative" else "Neutral",
     }
 
 
@@ -293,20 +254,24 @@ async def thread_sentiment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Analyze sentiment trend across all comments on an entity."""
-    try:
-        from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
-        analyzer = SentimentIntensityAnalyzer()
-    except ImportError:
-        return {"error": "vaderSentiment not installed"}
+    if entity_type == "project":
+        assert_project_access(db, current_user, entity_id)
+    elif entity_type in ("change_request", "change"):
+        assert_change_request_access(db, current_user, entity_id)
+    elif entity_type == "analysis":
+        assert_analysis_access(db, current_user, entity_id)
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported entity_type")
 
+    from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
+    analyzer = SentimentIntensityAnalyzer()
     comments = (
         db.query(Comment)
         .filter(Comment.entity_type == entity_type, Comment.entity_id == entity_id)
         .order_by(Comment.created_at)
         .all()
     )
-
     if not comments:
         return {"comments": [], "overall": "neutral", "trend": "stable"}
 
@@ -325,8 +290,6 @@ async def thread_sentiment(
 
     avg_compound = sum(r["compound"] for r in results) / len(results)
     overall = "positive" if avg_compound >= 0.05 else "negative" if avg_compound <= -0.05 else "neutral"
-
-    # Detect trend
     if len(results) >= 3:
         first_half = sum(r["compound"] for r in results[: len(results) // 2]) / (len(results) // 2)
         second_half = sum(r["compound"] for r in results[len(results) // 2:]) / (len(results) - len(results) // 2)
@@ -337,51 +300,64 @@ async def thread_sentiment(
     return {"comments": results, "overall": overall, "avg_compound": round(avg_compound, 3), "trend": trend}
 
 
-# ── Usage Analytics ────────────────────────────────────────────────────────────
-
 @router.get("/usage")
 async def usage_analytics(
-    period: str = Query("month", regex="^(week|month|quarter)$"),
+    period: str = Query("month", pattern="^(week|month|quarter)$"),
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
-    """Dashboard: DAU, MAU, feature usage."""
     cutoff = {
         "week": datetime.utcnow() - timedelta(weeks=1),
         "month": datetime.utcnow() - timedelta(days=30),
         "quarter": datetime.utcnow() - timedelta(days=90),
     }[period]
 
-    total_users = db.query(func.count(User.id)).scalar() or 0
-    active_users = (
-        db.query(func.count(User.id)).filter(User.last_login >= cutoff).scalar() or 0
-    )
-    total_analyses = (
-        db.query(func.count(ImpactAnalysis.id))
-        .filter(ImpactAnalysis.created_at >= cutoff)
-        .scalar() or 0
-    )
-    total_projects = db.query(func.count(Project.id)).scalar() or 0
-    total_crs = (
-        db.query(func.count(ChangeRequest.id))
-        .filter(ChangeRequest.created_at >= cutoff)
-        .scalar() or 0
-    )
-    total_comments = (
-        db.query(func.count(Comment.id)).filter(Comment.created_at >= cutoff).scalar() or 0
-    )
+    user_q = db.query(User)
+    proj_q = db.query(Project)
+    audit_q = db.query(AuditLog.action, func.count(AuditLog.id)).filter(AuditLog.created_at >= cutoff)
+    if current_user.role != "admin":
+        user_q = user_q.filter(User.company_id == current_user.company_id)
+        proj_q = proj_q.filter(Project.company_id == current_user.company_id)
+        audit_q = audit_q.filter(AuditLog.company_id == current_user.company_id)
 
-    # Audit log actions breakdown
-    audit_counts = (
-        db.query(AuditLog.action, func.count(AuditLog.id))
-        .filter(AuditLog.created_at >= cutoff)
-        .group_by(AuditLog.action)
-        .all()
-    )
+    total_users = user_q.count()
+    active_users = user_q.filter(User.last_login >= cutoff).count()
+    total_projects = proj_q.count()
+
+    accessible = get_accessible_project_ids(db, current_user)
+    if accessible is None:
+        total_analyses = db.query(func.count(ImpactAnalysis.id)).filter(ImpactAnalysis.created_at >= cutoff).scalar() or 0
+        total_crs = db.query(func.count(ChangeRequest.id)).filter(ChangeRequest.created_at >= cutoff).scalar() or 0
+    elif not accessible:
+        total_analyses = 0
+        total_crs = 0
+    else:
+        total_analyses = (
+            db.query(func.count(ImpactAnalysis.id))
+            .join(ChangeRequest, ChangeRequest.id == ImpactAnalysis.change_request_id)
+            .join(Requirement, Requirement.id == ChangeRequest.requirement_id)
+            .filter(Requirement.project_id.in_(accessible), ImpactAnalysis.created_at >= cutoff)
+            .scalar()
+            or 0
+        )
+        total_crs = (
+            db.query(func.count(ChangeRequest.id))
+            .join(Requirement, Requirement.id == ChangeRequest.requirement_id)
+            .filter(Requirement.project_id.in_(accessible), ChangeRequest.created_at >= cutoff)
+            .scalar()
+            or 0
+        )
+
+    total_comments = db.query(func.count(Comment.id)).filter(Comment.created_at >= cutoff).scalar() or 0
+    audit_counts = audit_q.group_by(AuditLog.action).all()
 
     return {
         "period": period,
-        "users": {"total": total_users, "active": active_users, "retention_pct": round(active_users / max(total_users, 1) * 100, 1)},
+        "users": {
+            "total": total_users,
+            "active": active_users,
+            "retention_pct": round(active_users / max(total_users, 1) * 100, 1),
+        },
         "activity": {
             "analyses_run": total_analyses,
             "projects": total_projects,

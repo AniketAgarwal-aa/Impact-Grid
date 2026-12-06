@@ -74,11 +74,49 @@ function ChartCard({
   );
 }
 
+interface SLAItem {
+  cr_id: number;
+  description: string;
+  status: string;
+  risk_level: string;
+  sla_hours: number;
+  hours_elapsed?: number;
+  hours_remaining?: number;
+}
+
+interface SLADashboardData {
+  total_pending: number;
+  overdue_count: number;
+  compliance_rate: number;
+  overdue: SLAItem[];
+  on_time: SLAItem[];
+}
+
+interface UsageData {
+  active_users?: number;
+  total_analyses?: number;
+  [key: string]: unknown;
+}
+
+interface PMProjectSummary {
+  id: number;
+  name: string;
+  requirements_count?: number;
+  team_size?: number;
+}
+
+interface PMChangeRequestSummary {
+  id: number;
+  status?: string;
+  priority?: string;
+  change_type?: string;
+}
+
 export default function PMAnalytics() {
-  const [slaData, setSlaData] = useState<any>(null);
-  const [usage, setUsage] = useState<any>(null);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [changeRequests, setChangeRequests] = useState<any[]>([]);
+  const [slaData, setSlaData] = useState<SLADashboardData | null>(null);
+  const [usage, setUsage] = useState<UsageData | null>(null);
+  const [projects, setProjects] = useState<PMProjectSummary[]>([]);
+  const [changeRequests, setChangeRequests] = useState<PMChangeRequestSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -89,10 +127,10 @@ export default function PMAnalytics() {
       api.getChangeRequests({}),
     ])
       .then(([sla, usg, projs, crs]) => {
-        setSlaData(sla);
-        setUsage(usg);
-        setProjects(projs as any[]);
-        setChangeRequests(crs as any[]);
+        setSlaData(sla as unknown as SLADashboardData);
+        setUsage(usg as UsageData);
+        setProjects(projs as unknown as PMProjectSummary[]);
+        setChangeRequests(crs as unknown as PMChangeRequestSummary[]);
       })
       .catch((err) => {
         toast.error(err.message || "Failed to load analytics");
@@ -427,7 +465,7 @@ export default function PMAnalytics() {
                   ✓ No overdue approvals. Great job!
                 </div>
               ) : (
-                slaData.overdue.map((item: any) => (
+                slaData.overdue.map((item) => (
                   <div key={item.cr_id} className="p-3 rounded-xl border border-red-500/20 bg-card/80">
                     <div className="flex justify-between mb-1">
                       <span className="text-sm font-medium">CR #{item.cr_id}</span>
@@ -459,7 +497,7 @@ export default function PMAnalytics() {
               {slaData.on_time?.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No on-time pending approvals.</p>
               ) : (
-                slaData.on_time.map((item: any) => (
+                slaData.on_time.map((item) => (
                   <div key={item.cr_id} className="p-3 rounded-xl border border-emerald-500/20 bg-card/80">
                     <div className="flex justify-between mb-1">
                       <span className="text-sm font-medium">CR #{item.cr_id}</span>

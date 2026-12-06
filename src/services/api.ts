@@ -1,11 +1,11 @@
 /**
- * ImpactSensei v5.0 - Centralized API Service
- * Role-aware: admin | project_manager | client
+ * Impact Grid v6.0 - Centralized API Service
+ * Includes single-flight refresh lock, clean query serialization, and authenticated file downloads.
  */
 
 const BASE_URL = import.meta.env.VITE_API_URL || "/api";
 
-class APIError extends Error {
+export class APIError extends Error {
   constructor(
     public detail: string,
     public status: number,
@@ -13,6 +13,53 @@ class APIError extends Error {
     super(detail);
     this.name = "APIError";
   }
+}
+
+type QueryParams = Record<string, string | number | boolean | undefined | null>;
+
+function buildQuery(params?: QueryParams): string {
+  if (!params) return "";
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") {
+      sp.set(k, String(v));
+    }
+  });
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+  const rt = localStorage.getItem("refresh_token");
+  if (!rt) return null;
+
+  refreshPromise = (async () => {
+    try {
+      const refreshResp = await fetch(`${BASE_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: rt }),
+      });
+      if (!refreshResp.ok) {
+        localStorage.removeItem("access_token");
+        localStorage.removeItem("refresh_token");
+        return null;
+      }
+      const data = await refreshResp.json();
+      localStorage.setItem("access_token", data.access_token);
+      localStorage.setItem("refresh_token", data.refresh_token);
+      return data.access_token as string;
+    } catch {
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
 async function request<T>(
@@ -28,32 +75,14 @@ async function request<T>(
 
   let resp = await fetch(`${BASE_URL}${endpoint}`, { ...options, headers });
 
-  // Token refresh on 401
-  if (resp.status === 401) {
-    const rt = localStorage.getItem("refresh_token");
-    if (rt) {
-      try {
-        const refreshResp = await fetch(`${BASE_URL}/auth/refresh`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: rt }),
-        });
-        if (refreshResp.ok) {
-          const data = await refreshResp.json();
-          localStorage.setItem("access_token", data.access_token);
-          localStorage.setItem("refresh_token", data.refresh_token);
-          headers["Authorization"] = `Bearer ${data.access_token}`;
-          resp = await fetch(`${BASE_URL}${endpoint}`, { ...options, headers });
-        } else {
-          localStorage.removeItem("access_token");
-          localStorage.removeItem("refresh_token");
-          window.location.href = "/login";
-          throw new APIError("Session expired", 401);
-        }
-      } catch {
-        window.location.href = "/login";
-        throw new APIError("Session expired", 401);
-      }
+  if (resp.status === 401 && !endpoint.startsWith("/auth/login") && !endpoint.startsWith("/auth/refresh")) {
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      headers["Authorization"] = `Bearer ${newToken}`;
+      resp = await fetch(`${BASE_URL}${endpoint}`, { ...options, headers });
+    } else if (localStorage.getItem("access_token") === null && window.location.pathname !== "/login") {
+      window.location.href = "/login";
+      throw new APIError("Session expired", 401);
     }
   }
 
@@ -62,41 +91,65 @@ async function request<T>(
     try {
       const err = await resp.json();
       detail = err.detail || err.message || detail;
-    } catch {}
+    } catch {
+      // Fallback to HTTP status string
+    }
     throw new APIError(detail, resp.status);
   }
 
-  if (resp.status === 204 || resp.headers.get("content-length") === "0")
+  if (resp.status === 204 || resp.headers.get("content-length") === "0") {
     return {} as T;
+  }
   const ct = resp.headers.get("content-type") || "";
-  if (ct.includes("text/csv")) return resp.blob() as unknown as T;
+  if (ct.includes("text/csv") || ct.includes("application/pdf") || ct.includes("spreadsheetml")) {
+    return resp.blob() as unknown as T;
+  }
   return resp.json();
+}
+
+async function downloadBinary(endpoint: string, filename: string): Promise<void> {
+  const token = localStorage.getItem("access_token");
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const resp = await fetch(`${BASE_URL}${endpoint}`, { headers });
+  if (!resp.ok) {
+    throw new APIError(`Download failed (${resp.status})`, resp.status);
+  }
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 const get = <T>(url: string) => request<T>(url);
 const post = <T>(url: string, body?: unknown) =>
   request<T>(url, {
     method: "POST",
-    body: body ? JSON.stringify(body) : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 const put = <T>(url: string, body?: unknown) =>
   request<T>(url, {
     method: "PUT",
-    body: body ? JSON.stringify(body) : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 const del = <T>(url: string) => request<T>(url, { method: "DELETE" });
 const patchFn = <T>(url: string, body?: unknown) =>
   request<T>(url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-// Expose raw helpers for new pages that need arbitrary endpoints
 export { get as apiGet, post as apiPost, del as apiDelete, patchFn as apiPatch, put as apiPut };
 
+export type JsonRecord = Record<string, unknown>;
+
 export const api = {
-  // Generic helpers (used by AdvancedAnalytics, Integrations, etc.)
   get: <T = unknown>(url: string) => get<T>(url),
   post: <T = unknown>(url: string, body?: unknown) => post<T>(url, body),
   delete: <T = unknown>(url: string) => del<T>(url),
@@ -104,203 +157,205 @@ export const api = {
   put: <T = unknown>(url: string, body?: unknown) => put<T>(url, body),
 
   // ── AUTH ──────────────────────────────────────────────
-  login: (email: string, password: string | undefined, remember_me = false, tfa_code?: string, login_role?: string, tfa_mode = false) =>
-    post<unknown>("/auth/login", { email, password, remember_me, tfa_code, login_role, tfa_mode }),
-  register: (data: unknown) => post<unknown>("/auth/register", data),
-  logout: () => post<unknown>("/auth/logout"),
-  refreshToken: (refresh_token: string) =>
-    post<unknown>("/auth/refresh", { refresh_token }),
-  getMe: () => get<unknown>("/auth/me"),
-  updateProfile: (data: unknown) => put<unknown>("/auth/me", data),
-  changePassword: (data: unknown) => post<unknown>("/auth/change-password", data),
-  forgotPassword: (email: string) =>
-    post<unknown>("/auth/forgot-password", { email }),
-  resetPassword: (data: unknown) => post<unknown>("/auth/reset-password", data),
-  verifyEmail: (token: string) => post<unknown>("/auth/verify-email", { token }),
-  resendVerification: (email: string) =>
-    post<unknown>("/auth/resend-verification", { email }),
+  login: (
+    email: string,
+    password: string | undefined,
+    remember_me = false,
+    tfa_code?: string,
+    login_role?: string,
+    tfa_mode = false,
+  ) => post<JsonRecord>("/auth/login", { email, password, remember_me, tfa_code, login_role, tfa_mode }),
+  register: (data: unknown) => post<JsonRecord>("/auth/register", data),
+  logout: () => post<JsonRecord>("/auth/logout"),
+  refreshToken: (refresh_token: string) => post<JsonRecord>("/auth/refresh", { refresh_token }),
+  getMe: () => get<JsonRecord>("/auth/me"),
+  updateProfile: (data: unknown) => put<JsonRecord>("/auth/me", data),
+  changePassword: (data: unknown) => post<JsonRecord>("/auth/change-password", data),
+  forgotPassword: (email: string) => post<JsonRecord>("/auth/forgot-password", { email }),
+  resetPassword: (data: unknown) => post<JsonRecord>("/auth/reset-password", data),
+  verifyEmail: (token: string) => post<JsonRecord>("/auth/verify-email", { token }),
+  resendVerification: (email: string) => post<JsonRecord>("/auth/resend-verification", { email }),
 
   // ── PUBLIC ────────────────────────────────────────────
-  getPublicSettings: () => get<unknown>("/settings/public"),
-  refreshCurrency: () => post<unknown>("/currency/refresh"),
-  health: () => get<unknown>("/health"),
+  getPublicSettings: () => get<JsonRecord>("/settings/public"),
+  refreshCurrency: () => post<JsonRecord>("/currency/refresh"),
+  health: () => get<JsonRecord>("/health"),
 
   // ── ADMIN — USERS ─────────────────────────────────────
-  getAdminUsers: (params?: unknown) => {
-    const q = new URLSearchParams(params || {}).toString();
-    return get<unknown>(`/admin/users${q ? "?" + q : ""}`);
-  },
-  createAdminUser: (data: unknown) => post<unknown>("/admin/users", data),
-  updateAdminUser: (id: number, data: unknown) =>
-    put<unknown>(`/admin/users/${id}`, data),
-  deleteAdminUser: (id: number) => del<unknown>(`/admin/users/${id}`),
-  updateUserRole: (id: number, role: string) =>
-    put<unknown>(`/admin/users/${id}/role`, { role }),
-  verifyUser: (id: number, role: string) =>
-    patchFn<unknown>(`/admin/users/${id}/verify`, { role }),
+  getAdminUsers: (params?: QueryParams) => get<JsonRecord>(`/admin/users${buildQuery(params)}`),
+  createAdminUser: (data: unknown) => post<JsonRecord>("/admin/users", data),
+  updateAdminUser: (id: number, data: unknown) => put<JsonRecord>(`/admin/users/${id}`, data),
+  deleteAdminUser: (id: number) => del<JsonRecord>(`/admin/users/${id}`),
+  updateUserRole: (id: number, role: string) => put<JsonRecord>(`/admin/users/${id}/role`, { role }),
+  verifyUser: (id: number, role: string) => patchFn<JsonRecord>(`/admin/users/${id}/verify`, { role }),
 
   // ── ADMIN — COMPANIES ─────────────────────────────────
-  getCompanies: (params?: unknown) => {
-    const q = new URLSearchParams(params || {}).toString();
-    return get<unknown>(`/admin/companies${q ? "?" + q : ""}`);
-  },
-  getCompany: (id: number) => get<unknown>(`/admin/companies/${id}`),
-  createCompany: (data: unknown) => post<unknown>("/admin/companies", data),
-  updateCompany: (id: number, data: unknown) =>
-    put<unknown>(`/admin/companies/${id}`, data),
-  deleteCompany: (id: number) => del<unknown>(`/admin/companies/${id}`),
+  getCompanies: (params?: QueryParams) => get<JsonRecord>(`/admin/companies${buildQuery(params)}`),
+  getCompany: (id: number) => get<JsonRecord>(`/admin/companies/${id}`),
+  createCompany: (data: unknown) => post<JsonRecord>("/admin/companies", data),
+  updateCompany: (id: number, data: unknown) => put<JsonRecord>(`/admin/companies/${id}`, data),
+  deleteCompany: (id: number) => del<JsonRecord>(`/admin/companies/${id}`),
   assignPMToCompany: (companyId: number, userId: number) =>
-    post<unknown>(`/admin/companies/${companyId}/assign-pm?user_id=${userId}`),
+    post<JsonRecord>(`/admin/companies/${companyId}/assign-pm?user_id=${userId}`),
 
   // ── ADMIN — ANALYTICS / SETTINGS / AUDIT ─────────────
-  getAdminOverview: () => get<unknown>("/admin/analytics/overview"),
-  getAdminUserAnalytics: (period = "month") =>
-    get<unknown>(`/admin/analytics/users?period=${period}`),
-  getAdminProjectAnalytics: () => get<unknown>("/admin/analytics/projects"),
-  getAuditLogs: (params?: unknown) => {
-    const q = new URLSearchParams(params || {}).toString();
-    return get<unknown>(`/admin/audit-logs${q ? "?" + q : ""}`);
-  },
-  getSettings: () => get<unknown>("/admin/settings"),
+  getAdminOverview: () => get<JsonRecord>("/admin/analytics/overview"),
+  getAdminUserAnalytics: (period = "month") => get<JsonRecord>(`/admin/analytics/users?period=${period}`),
+  getAdminProjectAnalytics: () => get<JsonRecord>("/admin/analytics/projects"),
+  getAuditLogs: (params?: QueryParams) => get<JsonRecord>(`/admin/audit-logs${buildQuery(params)}`),
+  getSettings: () => get<JsonRecord[]>("/admin/settings"),
   updateSetting: (key: string, value: string) =>
-    put<unknown>(`/admin/settings/${encodeURIComponent(key)}`, { value }),
+    put<JsonRecord>(`/admin/settings/${encodeURIComponent(key)}`, { value }),
 
   // ── PROJECTS ──────────────────────────────────────────
-  getProjects: (params?: unknown) => {
-    const q = new URLSearchParams(params || {}).toString();
-    return get<any[]>(`/projects${q ? "?" + q : ""}`);
-  },
-  createProject: (data: unknown) => post<unknown>("/projects", data),
-  getProject: (id: number) => get<unknown>(`/projects/${id}`),
-  updateProject: (id: number, data: unknown) => put<unknown>(`/projects/${id}`, data),
-  deleteProject: (id: number) => del<unknown>(`/projects/${id}`),
-  getProjectMembers: (id: number) => get<unknown>(`/projects/${id}/members`),
-  addProjectMember: (id: number, data: unknown) =>
-    post<unknown>(`/projects/${id}/members`, data),
+  getProjects: (params?: QueryParams) => get<JsonRecord[]>(`/projects${buildQuery(params)}`),
+  createProject: (data: unknown) => post<JsonRecord>("/projects", data),
+  getProject: (id: number) => get<JsonRecord>(`/projects/${id}`),
+  updateProject: (id: number, data: unknown) => put<JsonRecord>(`/projects/${id}`, data),
+  deleteProject: (id: number) => del<JsonRecord>(`/projects/${id}`),
+  getProjectMembers: (id: number) => get<JsonRecord[]>(`/projects/${id}/members`),
+  addProjectMember: (id: number, data: unknown) => post<JsonRecord>(`/projects/${id}/members`, data),
   removeProjectMember: (projectId: number, userId: number) =>
-    del<unknown>(`/projects/${projectId}/members/${userId}`),
+    del<JsonRecord>(`/projects/${projectId}/members/${userId}`),
   linkProjectClient: (projectId: number, data: unknown) =>
-    post<unknown>(`/projects/${projectId}/clients`, data),
-  getProjectAnalytics: (id: number) => get<unknown>(`/projects/${id}/analytics`),
+    post<JsonRecord>(`/projects/${projectId}/clients`, data),
+  getProjectAnalytics: (id: number) => get<JsonRecord>(`/projects/${id}/analytics`),
 
-  // ── REQUIREMENTS ─────────────────────────────────────
-  getRequirements: (params?: unknown) => {
-    const q = new URLSearchParams(params || {}).toString();
-    return get<any[]>(`/requirements${q ? "?" + q : ""}`);
-  },
-  createRequirement: (data: unknown) => post<unknown>("/requirements", data),
-  updateRequirement: (id: number, data: unknown) =>
-    put<unknown>(`/requirements/${id}`, data),
-  deleteRequirement: (id: number) => del<unknown>(`/requirements/${id}`),
+  // ── REQUIREMENTS & DEPENDENCIES ───────────────────────
+  getRequirements: (params?: QueryParams) => get<JsonRecord[]>(`/requirements${buildQuery(params)}`),
+  createRequirement: (data: unknown) => post<JsonRecord>("/requirements", data),
+  updateRequirement: (id: number, data: unknown) => put<JsonRecord>(`/requirements/${id}`, data),
+  deleteRequirement: (id: number) => del<JsonRecord>(`/requirements/${id}`),
+  getRequirementDependencies: (reqId: number) => get<JsonRecord[]>(`/requirements/${reqId}/dependencies`),
+  addRequirementDependency: (reqId: number, data: unknown) =>
+    post<JsonRecord>(`/requirements/${reqId}/dependencies`, data),
+  deleteRequirementDependency: (reqId: number, depId: number) =>
+    del<JsonRecord>(`/requirements/${reqId}/dependencies/${depId}`),
 
   // ── CHANGE REQUESTS ───────────────────────────────────
-  getChangeRequests: (params?: unknown) => {
-    const q = new URLSearchParams(params || {}).toString();
-    return get<any[]>(`/change-requests${q ? "?" + q : ""}`);
-  },
-  getChangeRequest: (id: number) => get<unknown>(`/change-requests/${id}`),
-  submitChangeRequest: (id: number) =>
-    post<unknown>(`/change-requests/${id}/submit`),
+  getChangeRequests: (params?: QueryParams) =>
+    get<JsonRecord[]>(`/change-requests${buildQuery(params)}`),
+  getChangeRequest: (id: number) => get<JsonRecord>(`/change-requests/${id}`),
+  submitChangeRequest: (id: number) => post<JsonRecord>(`/change-requests/${id}/submit`),
   approveChangeRequest: (id: number, comment?: string) =>
-    post<unknown>(`/change-requests/${id}/approve`, { comment }),
+    post<JsonRecord>(`/change-requests/${id}/approve`, { comment }),
   rejectChangeRequest: (id: number, reason?: string) =>
-    post<unknown>(`/change-requests/${id}/reject`, { comment: reason }),
+    post<JsonRecord>(`/change-requests/${id}/reject`, { comment: reason }),
 
-  // ── ANALYSIS ─────────────────────────────────────────
-  runAnalysis: (data: unknown) => post<unknown>("/analyze", data),
-  getAnalysis: (id: number) => get<unknown>(`/analyses/${id}`),
+  // ── ANALYSIS & EXPORTS ────────────────────────────────
+  runAnalysis: (data: unknown, engineVersion = "6.0") =>
+    post<JsonRecord>(`/analyze?engine_version=${encodeURIComponent(engineVersion)}`, data),
+  getAnalysis: (id: number) => get<JsonRecord>(`/analyses/${id}`),
+  exportAnalysis: (id: number, format: "csv" | "xlsx" | "pdf") =>
+    downloadBinary(`/analyses/${id}/export?format=${format}`, `analysis_${id}.${format}`),
 
-  // ── SCENARIOS ─────────────────────────────────────────
-  getScenarios: (params?: unknown) => {
-    const q = new URLSearchParams(params || {}).toString();
-    return get<any[]>(`/scenarios${q ? "?" + q : ""}`);
-  },
-  createScenario: (data: unknown) => post<unknown>("/scenarios", data),
-  updateScenario: (id: number, data: unknown) => put<unknown>(`/scenarios/${id}`, data),
-  deleteScenario: (id: number) => del<unknown>(`/scenarios/${id}`),
-  compareScenarios: (ids: number[]) =>
-    post<unknown>("/scenarios/compare", { scenario_ids: ids }),
+  // ── SCENARIOS & MONTE CARLO SIMULATION ────────────────
+  getScenarios: (params?: QueryParams) => get<JsonRecord[]>(`/scenarios${buildQuery(params)}`),
+  createScenario: (data: unknown) => post<JsonRecord>("/scenarios", data),
+  updateScenario: (id: number, data: unknown) => put<JsonRecord>(`/scenarios/${id}`, data),
+  deleteScenario: (id: number) => del<JsonRecord>(`/scenarios/${id}`),
+  compareScenarios: (ids: number[]) => post<JsonRecord>("/scenarios/compare", { scenario_ids: ids }),
+  runSimulation: (data: unknown) => post<JsonRecord>("/scenarios/simulate", data),
+  evaluatePareto: (ids: number[]) => post<JsonRecord>("/scenarios/pareto", { scenario_ids: ids }),
+
+  // ── GRAPH, REPO INTELLIGENCE, OUTCOMES & ML ───────────
+  getProjectGraph: (projectId: number, modules = "") =>
+    get<JsonRecord>(`/graph/project/${projectId}${modules ? `?modules=${encodeURIComponent(modules)}` : ""}`),
+  analyzeRepository: (data: unknown) => post<JsonRecord>("/repo-intel/analyze", data),
+  getRepositorySnapshot: (projectId: number) => get<JsonRecord>(`/repo-intel/project/${projectId}`),
+  getOutcomes: (projectId?: number) =>
+    get<JsonRecord>(`/outcomes${projectId ? `?project_id=${projectId}` : ""}`),
+  recordOutcome: (data: unknown) => post<JsonRecord>("/outcomes", data),
+  verifyOutcome: (outcomeId: number) => post<JsonRecord>(`/outcomes/${outcomeId}/verify`),
+  getCalibration: (projectId: number) => get<JsonRecord>(`/outcomes/calibration/${projectId}`),
+  getMLModels: () => get<JsonRecord>("/ml/models"),
+  getMLEvaluation: () => get<JsonRecord>("/ml/evaluation"),
+  findSimilarChanges: (query: string, top_k = 5) =>
+    post<JsonRecord>("/ml/similarity", { query, top_k }),
+  predictHybrid: (data: unknown) => post<JsonRecord>("/ml/predict-hybrid", data),
 
   // ── COMMENTS ──────────────────────────────────────────
   getComments: (entityType: string, entityId: number) =>
-    get<any[]>(`/comments/${entityType}/${entityId}`),
-  addComment: (data: unknown) => post<unknown>("/comments", data),
-  updateComment: (id: number, content: string) =>
-    put<unknown>(`/comments/${id}`, { content }),
-  deleteComment: (id: number) => del<unknown>(`/comments/${id}`),
+    get<JsonRecord[]>(`/comments/${entityType}/${entityId}`),
+  addComment: (data: unknown) => post<JsonRecord>("/comments", data),
+  updateComment: (id: number, content: string) => put<JsonRecord>(`/comments/${id}`, { content }),
+  deleteComment: (id: number) => del<JsonRecord>(`/comments/${id}`),
 
   // ── NOTIFICATIONS ─────────────────────────────────────
-  getNotifications: () => get<any[]>("/notifications"),
-  markNotificationRead: (id: number) => put<unknown>(`/notifications/${id}/read`),
-  markNotificationUnread: (id: number) => put<unknown>(`/notifications/${id}/unread`),
-  markAllRead: () => put<unknown>("/notifications/read-all"),
-  deleteNotification: (id: number) => del<unknown>(`/notifications/${id}`),
+  getNotifications: () => get<JsonRecord[]>("/notifications"),
+  markNotificationRead: (id: number) => put<JsonRecord>(`/notifications/${id}/read`),
+  markNotificationUnread: (id: number) => put<JsonRecord>(`/notifications/${id}/unread`),
+  markAllRead: () => put<JsonRecord>("/notifications/read-all"),
+  deleteNotification: (id: number) => del<JsonRecord>(`/notifications/${id}`),
 
   // ── REPORTS ───────────────────────────────────────────
-  getProjectReport: (id: number) => get<unknown>(`/reports/project/${id}`),
-  getTeamReport: () => get<unknown>("/reports/team"),
-  getAnalysisReport: (id: number) => get<unknown>(`/reports/analysis/${id}`),
+  getProjectReport: (id: number) => get<JsonRecord>(`/reports/project/${id}`),
+  exportProjectReport: (id: number, format: "csv" | "xlsx" | "pdf") =>
+    downloadBinary(`/reports/project/${id}/export?format=${format}`, `project_report_${id}.${format}`),
+  getTeamReport: () => get<JsonRecord>("/reports/team"),
+  getAnalysisReport: (id: number) => get<JsonRecord>(`/reports/analysis/${id}`),
 
   // ── TEMPLATES ─────────────────────────────────────────
-  getTemplates: () => get<any[]>("/templates"),
-  createTemplate: (data: unknown) => post<unknown>("/templates", data),
-  updateTemplate: (id: number, data: unknown) => put<unknown>(`/templates/${id}`, data),
-  deleteTemplate: (id: number) => del<unknown>(`/templates/${id}`),
+  getTemplates: () => get<JsonRecord[]>("/templates"),
+  createTemplate: (data: unknown) => post<JsonRecord>("/templates", data),
+  updateTemplate: (id: number, data: unknown) => put<JsonRecord>(`/templates/${id}`, data),
+  deleteTemplate: (id: number) => del<JsonRecord>(`/templates/${id}`),
   applyTemplate: (id: number, variables?: unknown) =>
-    post<unknown>(`/templates/${id}/apply`, { variables }),
+    post<JsonRecord>(`/templates/${id}/apply`, { variables }),
 
   // ── 2FA (TOTP) ────────────────────────────────────────
-  setup2FA: () => post<unknown>("/auth/2fa/setup"),
-  verify2FA: (code: string) => post<unknown>("/auth/2fa/verify", { code }),
-  disable2FA: (code: string) => post<unknown>("/auth/2fa/disable", { code }),
-  get2FAStatus: () => get<unknown>("/auth/2fa/status"),
-  getBackupCodes: () => get<unknown>("/auth/2fa/backup-codes"),
+  setup2FA: () => post<JsonRecord>("/auth/2fa/setup"),
+  verify2FA: (code: string) => post<JsonRecord>("/auth/2fa/verify", { code }),
+  disable2FA: (code: string) => post<JsonRecord>("/auth/2fa/disable", { code }),
+  get2FAStatus: () => get<JsonRecord>("/auth/2fa/status"),
+  getBackupCodes: () => get<JsonRecord>("/auth/2fa/backup-codes"),
 
   // ── ANALYTICS ─────────────────────────────────────────
   getPredictions: (weeks = 6, project_id?: number) =>
-    get<unknown>(`/analytics/predictions?weeks=${weeks}${project_id ? `&project_id=${project_id}` : ""}`),
+    get<JsonRecord>(`/analytics/predictions?weeks=${weeks}${project_id ? `&project_id=${project_id}` : ""}`),
   getAnomalies: (project_id?: number, threshold = 2.0) =>
-    get<unknown>(`/analytics/anomalies?threshold=${threshold}${project_id ? `&project_id=${project_id}` : ""}`),
-  getUsageAnalytics: (period = "month") => get<unknown>(`/analytics/usage?period=${period}`),
+    get<JsonRecord>(`/analytics/anomalies?threshold=${threshold}${project_id ? `&project_id=${project_id}` : ""}`),
+  getUsageAnalytics: (period = "month") => get<JsonRecord>(`/analytics/usage?period=${period}`),
   getSprintForecast: (sprints = 4, project_id?: number) =>
-    get<unknown>(`/analytics/forecast/sprints?sprints=${sprints}${project_id ? `&project_id=${project_id}` : ""}`),
-  analyzeSentiment: (text: string) =>
-    post<unknown>("/analytics/sentiment", { text }),
+    get<JsonRecord>(`/analytics/forecast/sprints?sprints=${sprints}${project_id ? `&project_id=${project_id}` : ""}`),
+  analyzeSentiment: (text: string) => post<JsonRecord>("/analytics/sentiment", { text }),
   getThreadSentiment: (entityType: string, entityId: number) =>
-    get<unknown>(`/analytics/sentiment/thread/${entityType}/${entityId}`),
+    get<JsonRecord>(`/analytics/sentiment/thread/${entityType}/${entityId}`),
 
   // ── WEBHOOKS ──────────────────────────────────────────
-  getWebhooks: () => get<any[]>("/integrations/webhooks"),
-  createWebhook: (data: unknown) => post<unknown>("/integrations/webhooks", data),
-  deleteWebhook: (id: number) => del<unknown>(`/integrations/webhooks/${id}`),
-  testWebhook: (id: number) => post<unknown>(`/integrations/webhooks/${id}/test`, {}),
+  getWebhooks: () => get<JsonRecord[]>("/integrations/webhooks"),
+  createWebhook: (data: unknown) => post<JsonRecord>("/integrations/webhooks", data),
+  deleteWebhook: (id: number) => del<JsonRecord>(`/integrations/webhooks/${id}`),
+  testWebhook: (id: number) => post<JsonRecord>(`/integrations/webhooks/${id}/test`, {}),
 
   // ── PROJECT MANAGEMENT (Sprints, Gantt, SLA, Roadmap) ─
-  getSprints: (projectId: number) => get<any[]>(`/sprints/${projectId}`),
-  createSprint: (data: unknown) => post<unknown>("/sprints", data),
-  getSprintTasks: (sprintId: number) => get<any[]>(`/sprints/${sprintId}/tasks`),
-  createSprintTask: (sprintId: number, data: unknown) => post<unknown>(`/sprints/${sprintId}/tasks`, data),
-  updateSprintTask: (sprintId: number, taskId: number, data: unknown) => put<unknown>(`/sprints/${sprintId}/tasks/${taskId}`, data),
-  getGantt: (projectId: number) => get<unknown>(`/gantt/${projectId}`),
-  getBurndown: (sprintId: number) => get<unknown>(`/burndown/${sprintId}`),
-  getRoadmap: (companyId: number) => get<unknown>(`/roadmap/${companyId}`),
-  getSLADashboard: () => get<unknown>("/sla/dashboard"),
-  getSLAConfig: () => get<any[]>("/sla/config"),
-  updateSLAConfig: (data: unknown) => post<unknown>("/sla/config", data),
-  getSurveys: (projectId: number) => get<unknown>(`/satisfaction/${projectId}`),
-  submitSurvey: (projectId: number, data: unknown) => post<unknown>(`/satisfaction/${projectId}`, data),
+  getSprints: (projectId: number) => get<JsonRecord[]>(`/sprints/${projectId}`),
+  createSprint: (data: unknown) => post<JsonRecord>("/sprints", data),
+  getSprintTasks: (sprintId: number) => get<JsonRecord[]>(`/sprints/${sprintId}/tasks`),
+  createSprintTask: (sprintId: number, data: unknown) =>
+    post<JsonRecord>(`/sprints/${sprintId}/tasks`, data),
+  updateSprintTask: (sprintId: number, taskId: number, data: unknown) =>
+    put<JsonRecord>(`/sprints/${sprintId}/tasks/${taskId}`, data),
+  getGantt: (projectId: number) => get<JsonRecord>(`/gantt/${projectId}`),
+  getBurndown: (sprintId: number) => get<JsonRecord>(`/burndown/${sprintId}`),
+  getRoadmap: (companyId: number) => get<JsonRecord>(`/roadmap/${companyId}`),
+  getSLADashboard: () => get<JsonRecord>("/sla/dashboard"),
+  getSLAConfig: () => get<JsonRecord[]>("/sla/config"),
+  updateSLAConfig: (data: unknown) => post<JsonRecord>("/sla/config", data),
+  getSurveys: (projectId: number) => get<JsonRecord>(`/satisfaction/${projectId}`),
+  submitSurvey: (projectId: number, data: unknown) => post<JsonRecord>(`/satisfaction/${projectId}`, data),
 
   // ── SCHEDULED REPORTS ─────────────────────────────────
-  getScheduledReports: () => get<any[]>("/reports/scheduled"),
-  createScheduledReport: (data: unknown) => post<unknown>("/reports/scheduled", data),
-  updateScheduledReport: (id: number, data: unknown) => put<unknown>(`/reports/scheduled/${id}`, data),
-  deleteScheduledReport: (id: number) => del<unknown>(`/reports/scheduled/${id}`),
+  getScheduledReports: () => get<JsonRecord[]>("/reports/scheduled"),
+  createScheduledReport: (data: unknown) => post<JsonRecord>("/reports/scheduled", data),
+  updateScheduledReport: (id: number, data: unknown) => put<JsonRecord>(`/reports/scheduled/${id}`, data),
+  deleteScheduledReport: (id: number) => del<JsonRecord>(`/reports/scheduled/${id}`),
+  runScheduledReport: (id: number) => post<JsonRecord>(`/reports/scheduled/${id}/run`),
 
   // ── SECURITY SETTINGS (Admin) ─────────────────────────
-  getIPWhitelist: () => get<any[]>("/admin/ip-whitelist"),
-  addIPWhitelist: (data: unknown) => post<unknown>("/admin/ip-whitelist", data),
-  removeIPWhitelist: (id: number) => del<unknown>(`/admin/ip-whitelist/${id}`),
-  getEncryptionStatus: () => get<unknown>("/admin/encryption/status"),
-  rotateEncryptionKey: () => post<unknown>("/admin/encryption/rotate-key", {}),
+  getIPWhitelist: () => get<JsonRecord[]>("/admin/ip-whitelist"),
+  addIPWhitelist: (data: unknown) => post<JsonRecord>("/admin/ip-whitelist", data),
+  removeIPWhitelist: (id: number) => del<JsonRecord>(`/admin/ip-whitelist/${id}`),
+  getEncryptionStatus: () => get<JsonRecord>("/admin/encryption/status"),
+  rotateEncryptionKey: () => post<JsonRecord>("/admin/encryption/rotate-key", {}),
 };
-

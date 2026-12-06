@@ -17,18 +17,23 @@ const tooltipItemStyle  = { color: "hsl(var(--foreground))" };
 const tooltipLabelStyle = { color: "hsl(var(--muted-foreground))", fontWeight: 600 as const };
 const axisTick = { fill: "hsl(var(--foreground))" };
 
+interface SprintProject { id: number; name: string }
+interface SprintRow { id: number; name: string; status: string }
+interface SprintTaskRow { id: number; title: string; status: string; estimated_hours: number }
+interface BurndownData { data?: Array<{ day: string; ideal_remaining: number; actual_remaining: number }> }
+
 export default function SprintPlanning() {
-  const [projects, setProjects] = useState<any[]>([]);
+  const [projects, setProjects] = useState<SprintProject[]>([]);
   const [selectedProject, setSelectedProject] = useState<number | "">("");
-  const [sprints, setSprints] = useState<any[]>([]);
-  const [tasks, setTasks] = useState<any[]>([]);
+  const [sprints, setSprints] = useState<SprintRow[]>([]);
+  const [tasks, setTasks] = useState<SprintTaskRow[]>([]);
   const [selectedSprint, setSelectedSprint] = useState<number | "">("");
-  const [burndown, setBurndown] = useState<any>(null);
+  const [burndown, setBurndown] = useState<BurndownData | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", goal: "", start_date: "", end_date: "" });
 
   useEffect(() => {
-    api.getProjects().then(setProjects).catch(() => {});
+    api.getProjects().then((p) => setProjects(p as unknown as SprintProject[])).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -36,7 +41,7 @@ export default function SprintPlanning() {
       setSprints([]);
       return;
     }
-    api.getSprints(Number(selectedProject)).then(setSprints).catch(() => {});
+    api.getSprints(Number(selectedProject)).then((s) => setSprints(s as unknown as SprintRow[])).catch(() => {});
   }, [selectedProject]);
 
   useEffect(() => {
@@ -49,8 +54,8 @@ export default function SprintPlanning() {
       api.getSprintTasks(Number(selectedSprint)),
       api.getBurndown(Number(selectedSprint))
     ]).then(([t, b]) => {
-      setTasks(t);
-      setBurndown(b);
+      setTasks(t as unknown as SprintTaskRow[]);
+      setBurndown(b as unknown as BurndownData);
     }).catch(() => {});
   }, [selectedSprint]);
 
@@ -61,9 +66,9 @@ export default function SprintPlanning() {
       await api.createSprint({ project_id: Number(selectedProject), ...form });
       toast.success("Sprint created");
       setShowForm(false);
-      api.getSprints(Number(selectedProject)).then(setSprints);
-    } catch (err: any) {
-      toast.error(err.message);
+      api.getSprints(Number(selectedProject)).then((s) => setSprints(s as unknown as SprintRow[]));
+    } catch (err: unknown) {
+      toast.error((err as Error).message);
     }
   };
 

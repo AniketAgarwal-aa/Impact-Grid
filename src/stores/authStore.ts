@@ -98,7 +98,9 @@ export const useAuthStore = create<AuthState>()(
       logout: async () => {
         try {
           await api.logout();
-        } catch {}
+        } catch {
+          // Best-effort server logout; clear local session regardless
+        }
         localStorage.removeItem("access_token");
         localStorage.removeItem("refresh_token");
         set({

@@ -13,12 +13,30 @@ const MODULES = [
   "Notification", "Payment", "Security", "Infrastructure", "Testing", "Analytics",
 ];
 
+interface ProjectOption {
+  id: number;
+  name: string;
+  team_size: number;
+  total_budget?: number;
+  budget?: number;
+  timeline_days?: number;
+  initial_duration?: number;
+  stage: string;
+  currency: string;
+}
+
+interface RequirementOption {
+  id: number;
+  title: string;
+  complexity?: string;
+}
+
 export default function NewAnalysis() {
   const { user } = useAuthStore();
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState(1);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [requirements, setRequirements] = useState<any[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [requirements, setRequirements] = useState<RequirementOption[]>([]);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -42,27 +60,25 @@ export default function NewAnalysis() {
   });
 
   useEffect(() => {
-    if (user?.role !== "client") {
-      toast.error("Only clients can submit change requests");
-      navigate("/dashboard");
-      return;
-    }
+    if (!user) return;
     api.getProjects().then((list) => {
-      setProjects(list);
+      const typed = list as unknown as ProjectOption[];
+      setProjects(typed);
       if (preProjectId) {
-        const p = list.find((x: any) => x.id === parseInt(preProjectId));
+        const p = typed.find((x) => Number(x.id) === parseInt(preProjectId));
         if (p) handleProjectSelect(p);
       }
     }).catch(() => {});
-  }, [user, navigate, preProjectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, preProjectId]);
 
   const loadRequirements = async (projectId: number) => {
     try {
-      const proj = await api.getProject(projectId) as any;
+      const proj = (await api.getProject(projectId)) as { requirements?: RequirementOption[] };
       setRequirements(proj.requirements || []);
       if (preRequirementId) {
         const rid = parseInt(preRequirementId);
-        if (proj.requirements?.some((r: any) => r.id === rid)) {
+        if (proj.requirements?.some((r) => r.id === rid)) {
           setForm((f) => ({ ...f, requirement_id: rid }));
         }
       }

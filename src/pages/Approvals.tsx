@@ -5,15 +5,30 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { CheckCircle, XCircle, AlertTriangle } from "lucide-react";
 import { Link } from "react-router-dom";
 
+interface ChangeRequestItem {
+  id: number;
+  status: string;
+  description: string;
+  submitter_name?: string;
+  requirement_title?: string;
+  priority: string;
+  complexity: string;
+  change_type: string;
+  analysis_id?: number;
+}
+
 export default function Approvals() {
-  const [requests, setRequests] = useState<any[]>([]);
+  const [requests, setRequests] = useState<ChangeRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [comments, setComments] = useState<Record<number, string>>({});
 
   const load = () => {
     api
       .getChangeRequests({})
-      .then((data) => setRequests(data.filter((c: any) => c.status === "submitted" || c.status === "analyzed")))
+      .then((data) => {
+        const list = data as unknown as ChangeRequestItem[];
+        setRequests(list.filter((c) => c.status === "submitted" || c.status === "analyzed"));
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   };
@@ -25,8 +40,8 @@ export default function Approvals() {
       toast.success("Approved");
       load();
       setComments((prev) => ({ ...prev, [id]: "" }));
-    } catch (err: any) {
-      toast.error(err.message || "Failed to approve");
+    } catch (err: unknown) {
+      toast.error((err as Error).message || "Failed to approve");
     }
   };
 
@@ -36,8 +51,8 @@ export default function Approvals() {
       toast.success("Rejected");
       load();
       setComments((prev) => ({ ...prev, [id]: "" }));
-    } catch (err: any) {
-      toast.error(err.message || "Failed to reject");
+    } catch (err: unknown) {
+      toast.error((err as Error).message || "Failed to reject");
     }
   };
 

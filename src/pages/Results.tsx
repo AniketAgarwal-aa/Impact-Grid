@@ -122,7 +122,7 @@ export default function Results() {
   useEffect(() => {
     if (!id) return;
     api.getAnalysis(parseInt(id))
-      .then(setAnalysis as any)
+      .then((data) => setAnalysis(data as unknown as AnalysisResult))
       .catch(() => toast.error("Failed to load analysis"))
       .finally(() => setLoading(false));
   }, [id]);
@@ -130,9 +130,10 @@ export default function Results() {
   if (loading)   return <PageLoader />;
   if (!analysis) return <div className="py-12 text-center text-muted-foreground">Analysis not found</div>;
 
-  const cost       = analysis.cost_impact   || {} as any;
-  const time       = analysis.time_impact   || {} as any;
-  const effort     = analysis.effort_impact || {} as any;
+  const emptyMetric = { original: 0, new: 0, increase: 0, percentage: 0, breakdown: {} as Record<string, number> };
+  const cost       = analysis.cost_impact   || emptyMetric;
+  const time       = analysis.time_impact   || emptyMetric;
+  const effort     = analysis.effort_impact || emptyMetric;
   const riskBd     = analysis.risk_breakdown || {};
   const costBd     = cost.breakdown   || {};
   const timeBd     = time.breakdown   || {};
@@ -201,6 +202,15 @@ export default function Results() {
   }));
 
   const handleExportPDF = () => window.print();
+  const handleDownload = async (fmt: "csv" | "xlsx" | "pdf") => {
+    if (!id) return;
+    try {
+      await api.exportAnalysis(parseInt(id, 10), fmt);
+      toast.success(`Downloaded ${fmt.toUpperCase()}`);
+    } catch (err: unknown) {
+      toast.error((err as Error).message || "Export failed");
+    }
+  };
 
   // Client view: simplified cost + time only
   if (isClient) {
@@ -209,16 +219,23 @@ export default function Results() {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold">Change Impact Summary</h1>
-            <p className="text-muted-foreground text-sm mt-1">{analysis.project_name}</p>
+            <p className="text-muted-foreground text-sm mt-1">
+              {analysis.project_name} · Engine v{analysis.calculation_version}
+            </p>
             {fromSubmit && returnProjectId && (
               <Link to={`/projects/${returnProjectId}`} className="mt-2 inline-flex text-sm text-primary hover:underline">
                 ← Back to project dashboard
               </Link>
             )}
           </div>
-          <button onClick={handleExportPDF} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm hover:bg-accent print:hidden">
-            <Download className="h-4 w-4" /> PDF
-          </button>
+          <div className="flex gap-2 print:hidden">
+            <button onClick={() => handleDownload("csv")} className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm hover:bg-accent">
+              <Download className="h-4 w-4" /> CSV
+            </button>
+            <button onClick={() => handleDownload("pdf")} className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm hover:bg-accent">
+              <Download className="h-4 w-4" /> PDF
+            </button>
+          </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-2xl border border-border bg-card p-6">
@@ -283,8 +300,17 @@ export default function Results() {
           </div>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <button onClick={handleExportPDF} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm hover:bg-accent transition-colors">
+          <button onClick={() => handleDownload("csv")} className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm hover:bg-accent transition-colors">
+            <Download className="h-4 w-4" /> CSV
+          </button>
+          <button onClick={() => handleDownload("xlsx")} className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm hover:bg-accent transition-colors">
+            <Download className="h-4 w-4" /> Excel
+          </button>
+          <button onClick={() => handleDownload("pdf")} className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm hover:bg-accent transition-colors">
             <Download className="h-4 w-4" /> PDF
+          </button>
+          <button onClick={handleExportPDF} className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm hover:bg-accent transition-colors print:hidden">
+            Print
           </button>
           <button
             onClick={() => setShowSave(true)}

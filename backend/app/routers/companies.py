@@ -3,7 +3,6 @@ ImpactSensei v5.0 - Companies Router (Admin only)
 Multi-tenant company management
 """
 
-import json
 import re
 from datetime import datetime
 
@@ -11,10 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
+from ..constants import is_protected_admin
 from ..database import get_db
 from ..dependencies import require_admin
 from ..models import Company, Project, User
-from ..constants import is_protected_admin
 from ..schemas import CompanyCreate, CompanyUpdate
 from ..utils.audit import log_audit
 

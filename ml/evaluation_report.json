@@ -1,0 +1,310 @@
+{
+  "generated_at": "2026-12-05T16:38:18.137022+00:00",
+  "seed": 42,
+  "hardware_target": "Apple Silicon ARM64 / 8GB RAM / CPU-only",
+  "task_feasibility_summary": {
+    "task_A_project_effort_cocomo_nasa": "approved",
+    "task_A2_function_point_effort_desharnais": "experimental",
+    "task_B_schedule_duration_ml": "not_applicable_blocked_no_observed_duration_labels",
+    "task_C_cost_currency_ml": "not_applicable_blocked_no_observed_currency_labels",
+    "task_D_module_defect_risk_jm1": "approved",
+    "task_E_requirement_understanding": "retrieval_tfidf_lightweight_active",
+    "task_F_dependency_prediction": "repository_ast_and_git_cochange_active",
+    "task_G_historical_similarity": "tfidf_cosine_retrieval_active"
+  },
+  "experiments": {
+    "cocomo_nasa_effort": {
+      "task": "project_effort_estimation_cocomo_nasa",
+      "dataset": "effort_cocomo_nasa_observed",
+      "n_samples": 156,
+      "cv_scheme": "5-fold GroupKFold (grouped by project_group)",
+      "models_cv": {
+        "dummy_median": {
+          "mae": 610.037,
+          "rmse": 1526.367,
+          "mdae": 181.92,
+          "mmre": 3.4307,
+          "pred25": 0.0897,
+          "pred30": 0.1026,
+          "r2": -0.1198
+        },
+        "ridge_log_cocomo": {
+          "mae": 752.63,
+          "rmse": 5767.023,
+          "mdae": 52.183,
+          "mmre": 0.6516,
+          "pred25": 0.3269,
+          "pred30": 0.3846,
+          "r2": -14.9854
+        },
+        "random_forest": {
+          "mae": 374.659,
+          "rmse": 1089.834,
+          "mdae": 66.86,
+          "mmre": 0.7481,
+          "pred25": 0.2692,
+          "pred30": 0.3526,
+          "r2": 0.4291
+        },
+        "gradient_boosting": {
+          "mae": 383.539,
+          "rmse": 1058.242,
+          "mdae": 65.741,
+          "mmre": 0.7332,
+          "pred25": 0.3077,
+          "pred30": 0.3718,
+          "r2": 0.4617
+        },
+        "hist_gradient_boosting": {
+          "mae": 411.412,
+          "rmse": 1103.64,
+          "mdae": 54.048,
+          "mmre": 0.7171,
+          "pred25": 0.3141,
+          "pred30": 0.391,
+          "r2": 0.4146
+        }
+      },
+      "quantile_uncertainty": {
+        "p10_p90_coverage": 0.5962,
+        "target_coverage": 0.8,
+        "mean_interval_width_pm": 616.46
+      },
+      "cross_dataset_generalization": {
+        "dummy_median": {
+          "train_nasa93_test_cocomo81": {
+            "mae": 671.917,
+            "rmse": 1857.83,
+            "mdae": 211.0,
+            "mmre": 6.433,
+            "pred25": 0.0952,
+            "pred30": 0.1111,
+            "r2": -0.057
+          },
+          "train_cocomo81_test_nasa93": {
+            "mae": 558.605,
+            "rmse": 1246.422,
+            "mdae": 154.0,
+            "mmre": 1.1947,
+            "pred25": 0.0968,
+            "pred30": 0.0968,
+            "r2": -0.2171
+          }
+        },
+        "ridge_log_cocomo": {
+          "train_nasa93_test_cocomo81": {
+            "mae": 406.59,
+            "rmse": 1329.565,
+            "mdae": 82.698,
+            "mmre": 1.0089,
+            "pred25": 0.1746,
+            "pred30": 0.1905,
+            "r2": 0.4587
+          },
+          "train_cocomo81_test_nasa93": {
+            "mae": 767.114,
+            "rmse": 5335.008,
+            "mdae": 52.275,
+            "mmre": 0.6296,
+            "pred25": 0.4624,
+            "pred30": 0.5699,
+            "r2": -21.2979
+          }
+        },
+        "gradient_boosting": {
+          "train_nasa93_test_cocomo81": {
+            "mae": 498.138,
+            "rmse": 1602.013,
+            "mdae": 60.091,
+            "mmre": 1.0574,
+            "pred25": 0.1746,
+            "pred30": 0.2698,
+            "r2": 0.2141
+          },
+          "train_cocomo81_test_nasa93": {
+            "mae": 320.292,
+            "rmse": 704.535,
+            "mdae": 76.086,
+            "mmre": 0.5814,
+            "pred25": 0.2688,
+            "pred30": 0.3011,
+            "r2": 0.6111
+          }
+        }
+      },
+      "ablation_ridge": {
+        "kloc_only": {
+          "mae": 388.307,
+          "rmse": 1158.847,
+          "mdae": 65.642,
+          "mmre": 0.8356,
+          "pred25": 0.2821,
+          "pred30": 0.3333,
+          "r2": 0.3545
+        },
+        "drivers_only": {
+          "mae": 557.755,
+          "rmse": 1291.012,
+          "mdae": 159.43,
+          "mmre": 2.5824,
+          "pred25": 0.1282,
+          "pred30": 0.1667,
+          "r2": 0.1989
+        },
+        "kloc_plus_drivers": {
+          "mae": 752.63,
+          "rmse": 5767.023,
+          "mdae": 52.183,
+          "mmre": 0.6516,
+          "pred25": 0.3269,
+          "pred30": 0.3846,
+          "r2": -14.9854
+        }
+      },
+      "selected_candidate": {
+        "model_name": "random_forest",
+        "mae_improvement_vs_baseline": 0.3858,
+        "latency_ms": 13.0587,
+        "artifact_size_kb": 174.21,
+        "artifact_path": "ml/artifacts/effort_cocomo_nasa_v1.joblib",
+        "sha256": "2161d15b7f60d18aecab15e14d51a56dd5eb9dc888dd6913626d12a8f1c408fa",
+        "status": "approved",
+        "domain_scope_note": "Trained on project-level COCOMO81 + NASA93 (KLOC + 15 cost drivers -> person-months). Applicable when KLOC/driver inputs exist; NOT a replacement for change-request delta estimation without KLOC/driver mapping."
+      }
+    },
+    "desharnais_effort": {
+      "task": "function_point_effort_desharnais",
+      "dataset": "effort_desharnais_observed",
+      "n_samples": 77,
+      "cv_scheme": "5-fold GroupKFold",
+      "models_cv": {
+        "dummy_median": {
+          "mae": 2807.525,
+          "rmse": 4384.041,
+          "mdae": 1655.0,
+          "mmre": 0.8623,
+          "pred25": 0.2987,
+          "pred30": 0.3117,
+          "r2": -0.1101
+        },
+        "ridge": {
+          "mae": 2337.367,
+          "rmse": 5122.732,
+          "mdae": 1205.621,
+          "mmre": 0.4925,
+          "pred25": 0.4026,
+          "pred30": 0.4545,
+          "r2": -0.5158
+        },
+        "random_forest": {
+          "mae": 2012.65,
+          "rmse": 3193.281,
+          "mdae": 1094.374,
+          "mmre": 0.5639,
+          "pred25": 0.3636,
+          "pred30": 0.4286,
+          "r2": 0.411
+        },
+        "gradient_boosting": {
+          "mae": 2065.968,
+          "rmse": 3163.382,
+          "mdae": 1277.403,
+          "mmre": 0.5172,
+          "pred25": 0.3377,
+          "pred30": 0.4026,
+          "r2": 0.422
+        }
+      },
+      "selected_candidate": {
+        "model_name": "random_forest",
+        "artifact_size_kb": 51.6,
+        "artifact_path": "ml/artifacts/effort_desharnais_fp_v1.joblib",
+        "sha256": "f424a83e09f7ab458de1f81a473e213533073e89436e22374a9a508e049785ef",
+        "status": "experimental",
+        "note": "Kept experimental due to small sample size (n=77) and legacy 1980s function-point domain."
+      }
+    },
+    "jm1_defect_risk": {
+      "task": "module_defect_risk_prediction",
+      "dataset": "risk_defects_jm1_observed",
+      "n_samples_deduped": 8907,
+      "split": "80/20 stratified held-out test split (post-deduplication)",
+      "held_out_test_metrics": {
+        "dummy_majority": {
+          "roc_auc": 0.5,
+          "pr_auc": 0.225,
+          "f1": 0.0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "brier_score": 0.225,
+          "latency_ms": 0.0277
+        },
+        "logistic_regression": {
+          "roc_auc": 0.6917,
+          "pr_auc": 0.3948,
+          "f1": 0.4323,
+          "precision": 0.38,
+          "recall": 0.5012,
+          "brier_score": 0.2215,
+          "latency_ms": 0.6347
+        },
+        "random_forest": {
+          "roc_auc": 0.7086,
+          "pr_auc": 0.4165,
+          "f1": 0.4702,
+          "precision": 0.3997,
+          "recall": 0.5711,
+          "brier_score": 0.2033,
+          "latency_ms": 23.3593
+        },
+        "hist_gradient_boosting": {
+          "roc_auc": 0.7084,
+          "pr_auc": 0.4074,
+          "f1": 0.1937,
+          "precision": 0.4667,
+          "recall": 0.1222,
+          "brier_score": 0.1594,
+          "latency_ms": 3.1066
+        },
+        "calibrated_hist_gb": {
+          "roc_auc": 0.7111,
+          "pr_auc": 0.4109,
+          "f1": 0.1866,
+          "precision": 0.5,
+          "recall": 0.1147,
+          "brier_score": 0.158,
+          "latency_ms": 9.6062
+        }
+      },
+      "ablation_hist_gb": {
+        "loc_only": {
+          "roc_auc": 0.6855,
+          "pr_auc": 0.3786,
+          "brier_score": 0.1619
+        },
+        "mccabe_subset": {
+          "roc_auc": 0.6742,
+          "pr_auc": 0.3798,
+          "brier_score": 0.1627
+        },
+        "full_halstead_mccabe": {
+          "roc_auc": 0.7084,
+          "pr_auc": 0.4074,
+          "brier_score": 0.1594
+        }
+      },
+      "selected_candidate": {
+        "model_name": "calibrated_hist_gb",
+        "roc_auc": 0.7111,
+        "pr_auc": 0.4109,
+        "brier_score": 0.158,
+        "latency_ms": 9.6062,
+        "artifact_size_kb": 269.57,
+        "artifact_path": "ml/artifacts/defect_risk_jm1_v1.joblib",
+        "sha256": "2d8bf8c53fec9c0d6b94acf36266c1956360ea451cd13c11eaab41c0fe536846",
+        "status": "approved",
+        "domain_scope_note": "Trained on deduplicated NASA JM1 static C/software module metrics (LOC, McCabe, Halstead). Used to score repository-analyzed module complexity when repository metrics are available."
+      }
+    }
+  }
+}

@@ -18,6 +18,8 @@ build/
 
 # Database
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
 
@@ -46,15 +48,18 @@ logs/
 
 # Testing
 coverage/
+.coverage
+.coverage.*
 .nyc_output/
 .pytest_cache/
 .tox/
 playwright-report/
 test-results/
-*.test.js
-*.spec.js
-*.test.ts
-*.spec.ts
+
+# Local backups & ML raw caches
+.local-backups/
+ml/cache/
+research/cache/
 
 # Temporary files
 *.tmp
