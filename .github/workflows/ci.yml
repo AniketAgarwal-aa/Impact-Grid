@@ -121,9 +121,8 @@ jobs:
           SECRET_KEY: ci-deterministic-secret-key-at-least-32-chars
           DATABASE_URL: sqlite:////tmp/ci_e2e.db
         run: |
-          cd backend && alembic upgrade head && uvicorn app.main:app --host 127.0.0.1 --port 5000 &
+          (cd backend && alembic upgrade head && uvicorn app.main:app --host 127.0.0.1 --port 5000) &
           BACKEND_PID=$!
-          cd ..
           npm run dev -- --host 127.0.0.1 --port 8080 &
           FRONTEND_PID=$!
           for i in $(seq 1 30); do
