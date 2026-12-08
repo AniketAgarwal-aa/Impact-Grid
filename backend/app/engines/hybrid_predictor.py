@@ -175,20 +175,35 @@ class HybridImpactPredictor:
             db, query_text, accessible_project_ids, top_k=5
         )
 
-        # 3. Optional verified defect-risk ML inference (when static code metrics exist)
+        # 3. Optional verified defect-risk ML inference (only when full JM1 Halstead/McCabe schema is present)
         ml_defect_risk = None
         defect_fallback_reason = None
         if repo_metrics:
             bundle, err = ModelRegistryLoader.load_approved_model("defect_risk_jm1_v1")
             if bundle:
                 feat_names = bundle["feature_names"]
-                vec = np.array([[float(repo_metrics.get(c, 0.0)) for c in feat_names]], dtype=np.float64)
-                prob = float(bundle["model"].predict_proba(vec)[0, 1])
-                ml_defect_risk = {
-                    "model_name": "defect_risk_jm1_v1",
-                    "predicted_defect_probability": round(prob, 4),
-                    "domain_note": "Calibrated probability from NASA JM1 static complexity metrics.",
-                }
+                missing_feats = [
+                    c for c in feat_names if c not in repo_metrics or repo_metrics[c] is None
+                ]
+                if missing_feats:
+                    preview = ", ".join(missing_feats[:5])
+                    suffix = f" (+{len(missing_feats) - 5} more)" if len(missing_feats) > 5 else ""
+                    defect_fallback_reason = (
+                        f"Incomplete JM1 static metric schema (missing: {preview}{suffix}); "
+                        "refusing to manufacture missing Halstead/McCabe features."
+                    )
+                else:
+                    vec = np.array([[float(repo_metrics[c]) for c in feat_names]], dtype=np.float64)
+                    prob = float(bundle["model"].predict_proba(vec)[0, 1])
+                    ml_defect_risk = {
+                        "model_name": "defect_risk_jm1_v1",
+                        "task": "module_static_defect_risk_jm1",
+                        "predicted_defect_probability": round(prob, 4),
+                        "domain_note": (
+                            "Calibrated static code module defect propensity from NASA JM1 Halstead/McCabe metrics; "
+                            "not a predictor of schedule, budget, or business risk."
+                        ),
+                    }
             else:
                 defect_fallback_reason = err
         else:
@@ -202,6 +217,7 @@ class HybridImpactPredictor:
             if bundle:
                 driver_names = [f for f in bundle["feature_names"] if f != "log1p_kloc"]
                 drv = cocomo_drivers or {}
+                drivers_assumed_nominal = [d for d in driver_names if d not in drv]
                 vec = np.array(
                     [[float(np.log1p(kloc))] + [float(drv.get(d, 1.0)) for d in driver_names]],
                     dtype=np.float64,
@@ -211,11 +227,16 @@ class HybridImpactPredictor:
                 p90_pm = max(0.0, float(np.expm1(bundle["q90"].predict(vec)[0])))
                 ml_project_effort = {
                     "model_name": "effort_cocomo_nasa_v1",
+                    "task": "project_level_effort_cocomo_nasa",
                     "kloc": kloc,
                     "predicted_effort_person_months_p50": round(p50_pm, 2),
                     "predicted_effort_hours_p50": round(p50_pm * 152.0, 2),
                     "quantile_interval_pm": [round(min(p10_pm, p50_pm), 2), round(max(p90_pm, p50_pm), 2)],
-                    "domain_note": "Project-level COCOMO/NASA estimate (1 PM = 152 hrs); advisory reference only for change deltas.",
+                    "drivers_assumed_nominal_count": len(drivers_assumed_nominal),
+                    "domain_note": (
+                        "Project-level COCOMO-81/NASA-93 reference estimate (1 PM = 152 hrs); "
+                        "advisory benchmark only, NOT a change-request delta predictor."
+                    ),
                 }
             else:
                 effort_fallback_reason = err

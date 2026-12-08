@@ -18,7 +18,7 @@
     "task_A2_function_point_effort_desharnais": "experimental",
     "task_B_schedule_duration_ml": "not_applicable_blocked_no_observed_duration_labels",
     "task_C_cost_currency_ml": "not_applicable_blocked_no_observed_currency_labels",
-    "task_D_module_defect_risk_jm1": "approved",
+    "task_D_module_static_defect_risk_jm1": "approved",
     "task_E_requirement_understanding": "retrieval_tfidf_lightweight_active",
     "task_F_dependency_prediction": "repository_ast_and_git_cochange_active",
     "task_G_historical_similarity": "tfidf_cosine_retrieval_active"

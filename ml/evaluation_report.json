@@ -1,13 +1,20 @@
 {
-  "generated_at": "2026-12-05T16:38:18.137022+00:00",
+  "generated_at": "2026-12-07T18:55:01.272521+00:00",
   "seed": 42,
+  "seeds_multi_seed": [
+    42,
+    123,
+    456,
+    789,
+    2026
+  ],
   "hardware_target": "Apple Silicon ARM64 / 8GB RAM / CPU-only",
   "task_feasibility_summary": {
     "task_A_project_effort_cocomo_nasa": "approved",
     "task_A2_function_point_effort_desharnais": "experimental",
     "task_B_schedule_duration_ml": "not_applicable_blocked_no_observed_duration_labels",
     "task_C_cost_currency_ml": "not_applicable_blocked_no_observed_currency_labels",
-    "task_D_module_defect_risk_jm1": "approved",
+    "task_D_module_static_defect_risk_jm1": "approved",
     "task_E_requirement_understanding": "retrieval_tfidf_lightweight_active",
     "task_F_dependency_prediction": "repository_ast_and_git_cochange_active",
     "task_G_historical_similarity": "tfidf_cosine_retrieval_active"
@@ -26,7 +33,11 @@
           "mmre": 3.4307,
           "pred25": 0.0897,
           "pred30": 0.1026,
-          "r2": -0.1198
+          "r2": -0.1198,
+          "mae_ci95": [
+            415.074,
+            859.179
+          ]
         },
         "ridge_log_cocomo": {
           "mae": 752.63,
@@ -35,7 +46,11 @@
           "mmre": 0.6516,
           "pred25": 0.3269,
           "pred30": 0.3846,
-          "r2": -14.9854
+          "r2": -14.9854,
+          "mae_ci95": [
+            215.319,
+            2098.368
+          ]
         },
         "random_forest": {
           "mae": 374.659,
@@ -44,7 +59,11 @@
           "mmre": 0.7481,
           "pred25": 0.2692,
           "pred30": 0.3526,
-          "r2": 0.4291
+          "r2": 0.4291,
+          "mae_ci95": [
+            233.125,
+            560.781
+          ]
         },
         "gradient_boosting": {
           "mae": 383.539,
@@ -53,7 +72,11 @@
           "mmre": 0.7332,
           "pred25": 0.3077,
           "pred30": 0.3718,
-          "r2": 0.4617
+          "r2": 0.4617,
+          "mae_ci95": [
+            238.941,
+            553.544
+          ]
         },
         "hist_gradient_boosting": {
           "mae": 411.412,
@@ -62,7 +85,11 @@
           "mmre": 0.7171,
           "pred25": 0.3141,
           "pred30": 0.391,
-          "r2": 0.4146
+          "r2": 0.4146,
+          "mae_ci95": [
+            262.085,
+            576.667
+          ]
         }
       },
       "quantile_uncertainty": {
@@ -164,7 +191,7 @@
       "selected_candidate": {
         "model_name": "random_forest",
         "mae_improvement_vs_baseline": 0.3858,
-        "latency_ms": 13.0587,
+        "latency_ms": 18.0131,
         "artifact_size_kb": 174.21,
         "artifact_path": "ml/artifacts/effort_cocomo_nasa_v1.joblib",
         "sha256": "2161d15b7f60d18aecab15e14d51a56dd5eb9dc888dd6913626d12a8f1c408fa",
@@ -225,10 +252,10 @@
       }
     },
     "jm1_defect_risk": {
-      "task": "module_defect_risk_prediction",
+      "task": "module_static_defect_risk_jm1",
       "dataset": "risk_defects_jm1_observed",
       "n_samples_deduped": 8907,
-      "split": "80/20 stratified held-out test split (post-deduplication)",
+      "split": "80/20 stratified held-out test split (post-deduplication) + 5-seed stability",
       "held_out_test_metrics": {
         "dummy_majority": {
           "roc_auc": 0.5,
@@ -237,7 +264,7 @@
           "precision": 0.0,
           "recall": 0.0,
           "brier_score": 0.225,
-          "latency_ms": 0.0277
+          "latency_ms": 0.0235
         },
         "logistic_regression": {
           "roc_auc": 0.6917,
@@ -246,7 +273,7 @@
           "precision": 0.38,
           "recall": 0.5012,
           "brier_score": 0.2215,
-          "latency_ms": 0.6347
+          "latency_ms": 0.954
         },
         "random_forest": {
           "roc_auc": 0.7086,
@@ -255,7 +282,7 @@
           "precision": 0.3997,
           "recall": 0.5711,
           "brier_score": 0.2033,
-          "latency_ms": 23.3593
+          "latency_ms": 16.496
         },
         "hist_gradient_boosting": {
           "roc_auc": 0.7084,
@@ -264,7 +291,7 @@
           "precision": 0.4667,
           "recall": 0.1222,
           "brier_score": 0.1594,
-          "latency_ms": 3.1066
+          "latency_ms": 1.6315
         },
         "calibrated_hist_gb": {
           "roc_auc": 0.7111,
@@ -273,8 +300,23 @@
           "precision": 0.5,
           "recall": 0.1147,
           "brier_score": 0.158,
-          "latency_ms": 9.6062
+          "latency_ms": 12.1632
         }
+      },
+      "multi_seed_summary": {
+        "seeds": [
+          42,
+          123,
+          456,
+          789,
+          2026
+        ],
+        "roc_auc_mean": 0.709,
+        "roc_auc_std": 0.0102,
+        "pr_auc_mean": 0.4279,
+        "pr_auc_std": 0.0173,
+        "brier_mean": 0.1564,
+        "brier_std": 0.0019
       },
       "ablation_hist_gb": {
         "loc_only": {
@@ -298,13 +340,17 @@
         "roc_auc": 0.7111,
         "pr_auc": 0.4109,
         "brier_score": 0.158,
-        "latency_ms": 9.6062,
+        "latency_ms": 12.1632,
         "artifact_size_kb": 269.57,
         "artifact_path": "ml/artifacts/defect_risk_jm1_v1.joblib",
         "sha256": "2d8bf8c53fec9c0d6b94acf36266c1956360ea451cd13c11eaab41c0fe536846",
         "status": "approved",
-        "domain_scope_note": "Trained on deduplicated NASA JM1 static C/software module metrics (LOC, McCabe, Halstead). Used to score repository-analyzed module complexity when repository metrics are available."
+        "domain_scope_note": "Trained on deduplicated NASA JM1 static C/software module metrics (LOC, McCabe, Halstead). Scores static module defect propensity ONLY when full Halstead/McCabe schema is supplied; never used for schedule, budget, or business risk."
       }
+    },
+    "git_cochange": {
+      "task": "git_cochange_prediction",
+      "status": "skipped_git_error"
     }
   }
 }

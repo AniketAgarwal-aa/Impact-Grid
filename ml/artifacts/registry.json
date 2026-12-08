@@ -1,13 +1,15 @@
 {
   "version": "6.0.0",
-  "updated_at": "2026-12-05T16:38:18.142107+00:00",
+  "updated_at": "2026-12-07T18:55:01.272521+00:00",
   "models": [
     {
       "name": "effort_cocomo_nasa_v1",
-      "task": "effort",
+      "task": "project_level_effort_cocomo_nasa",
+      "dataset": "PROMISE COCOMO81 + NASA93 (n=156, observed)",
+      "evaluation_date": "2026-12-07T18:55:01.272521+00:00",
       "model_name": "random_forest",
       "mae_improvement_vs_baseline": 0.3858,
-      "latency_ms": 13.0587,
+      "latency_ms": 18.0131,
       "artifact_size_kb": 174.21,
       "artifact_path": "ml/artifacts/effort_cocomo_nasa_v1.joblib",
       "sha256": "2161d15b7f60d18aecab15e14d51a56dd5eb9dc888dd6913626d12a8f1c408fa",
@@ -20,12 +22,22 @@
         "mmre": 0.7481,
         "pred25": 0.2692,
         "pred30": 0.3526,
-        "r2": 0.4291
-      }
+        "r2": 0.4291,
+        "mae_ci95": [
+          233.125,
+          560.781
+        ]
+      },
+      "non_applicable_uses": [
+        "Do not use as a direct change-request delta predictor without KLOC & COCOMO drivers.",
+        "Do not use for currency cost or calendar schedule prediction."
+      ]
     },
     {
       "name": "effort_desharnais_fp_v1",
-      "task": "effort_fp",
+      "task": "project_level_effort_desharnais_fp",
+      "dataset": "PROMISE Desharnais Function Points (n=77, observed)",
+      "evaluation_date": "2026-12-07T18:55:01.272521+00:00",
       "model_name": "random_forest",
       "artifact_size_kb": 51.6,
       "artifact_path": "ml/artifacts/effort_desharnais_fp_v1.joblib",
@@ -40,21 +52,26 @@
         "pred25": 0.3636,
         "pred30": 0.4286,
         "r2": 0.411
-      }
+      },
+      "non_applicable_uses": [
+        "Experimental only; excluded from production predictions."
+      ]
     },
     {
       "name": "defect_risk_jm1_v1",
-      "task": "risk",
+      "task": "module_static_defect_risk_jm1",
+      "dataset": "PROMISE NASA JM1 deduplicated (n=8,907, observed)",
+      "evaluation_date": "2026-12-07T18:55:01.272521+00:00",
       "model_name": "calibrated_hist_gb",
       "roc_auc": 0.7111,
       "pr_auc": 0.4109,
       "brier_score": 0.158,
-      "latency_ms": 9.6062,
+      "latency_ms": 12.1632,
       "artifact_size_kb": 269.57,
       "artifact_path": "ml/artifacts/defect_risk_jm1_v1.joblib",
       "sha256": "2d8bf8c53fec9c0d6b94acf36266c1956360ea451cd13c11eaab41c0fe536846",
       "status": "approved",
-      "domain_scope_note": "Trained on deduplicated NASA JM1 static C/software module metrics (LOC, McCabe, Halstead). Used to score repository-analyzed module complexity when repository metrics are available.",
+      "domain_scope_note": "Trained on deduplicated NASA JM1 static C/software module metrics (LOC, McCabe, Halstead). Scores static module defect propensity ONLY when full Halstead/McCabe schema is supplied; never used for schedule, budget, or business risk.",
       "metrics": {
         "roc_auc": 0.7111,
         "pr_auc": 0.4109,
@@ -62,8 +79,27 @@
         "precision": 0.5,
         "recall": 0.1147,
         "brier_score": 0.158,
-        "latency_ms": 9.6062
-      }
+        "latency_ms": 12.1632
+      },
+      "multi_seed_summary": {
+        "seeds": [
+          42,
+          123,
+          456,
+          789,
+          2026
+        ],
+        "roc_auc_mean": 0.709,
+        "roc_auc_std": 0.0102,
+        "pr_auc_mean": 0.4279,
+        "pr_auc_std": 0.0173,
+        "brier_mean": 0.1564,
+        "brier_std": 0.0019
+      },
+      "non_applicable_uses": [
+        "Not a predictor of project budget overrun, schedule delay, or business risk.",
+        "Refuses inference when full Halstead/McCabe metric schema is unavailable."
+      ]
     }
   ]
 }

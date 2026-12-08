@@ -3,13 +3,13 @@ license: mit
 library_name: scikit-learn
 tags:
 - impact-grid
-- effort
+- project_level_effort_cocomo_nasa
 ---
 
 # Model Card: `effort_cocomo_nasa_v1`
 
 - **Project**: Impact Grid v6.0.0
-- **Task**: `effort`
+- **Task**: `project_level_effort_cocomo_nasa`
 - **Architecture**: `random_forest`
 - **Promotion Status**: `approved`
 - **Dataset Version**: `1.0.0`
@@ -26,7 +26,11 @@ tags:
   "mmre": 0.7481,
   "pred25": 0.2692,
   "pred30": 0.3526,
-  "r2": 0.4291
+  "r2": 0.4291,
+  "mae_ci95": [
+    233.125,
+    560.781
+  ]
 }
 ```
 

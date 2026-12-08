@@ -21,6 +21,7 @@
 - [x] CI/CD (`.github/workflows/ci.yml`), Dockerfiles, `docker-compose.yml`, `scripts/dev.sh` / `scripts/dev.ps1`, full `docs/` & `CHANGELOG.md`
 
 ## Completed Gates
-- [x] Playwright E2E desktop + mobile verification (6/6 passed)
+- [x] Playwright E2E desktop + mobile verification (6/6 passed, including Interactive Dependency Graph & `/ml-research`)
+- [x] Isolated PostgreSQL 14 migration (`alembic upgrade head`) + `scripts/verify_postgres.py` (41 tables, FK, Decimal, concurrency, `pg_dump`)
 - [x] Fresh-checkout verification in `/tmp/impact-grid-fresh-check` (14/14 passed)
-- [x] Secret scan, `FINAL_RELEASE_REPORT.md`, clean branch commit on `release/v6-reengineering`
+- [x] Secret scan, `docs/RESEARCH_PAPER.md`, `FINAL_RELEASE_REPORT.md`, Hugging Face & Kaggle publication, GitHub push & CI

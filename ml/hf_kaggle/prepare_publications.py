@@ -109,7 +109,7 @@ def main() -> None:
     (KG_DIR / "dataset-metadata.json").write_text(
         json.dumps(
             {
-                "title": "Impact Grid Software Engineering Effort & Defect Benchmarks",
+                "title": "Impact Grid SE Effort & Defect Benchmarks",
                 "id": "aniketagarwal/impact-grid-se-benchmarks",
                 "licenses": [{"name": "CC-BY-4.0"}],
                 "description": "Deduplicated and schema-validated PROMISE/NASA effort & defect datasets plus strictly isolated synthetic stress-test data.",

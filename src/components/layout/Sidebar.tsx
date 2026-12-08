@@ -25,6 +25,7 @@ import {
   Webhook,
   Lock,
   Activity,
+  Brain,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -56,6 +57,7 @@ const PM_NAV: NavItem[] = [
   { label: "Team & Clients", path: "/pm/team", icon: Users },
   { label: "Templates", path: "/pm/templates", icon: FileText },
   { label: "Analytics", path: "/pm/analytics", icon: BarChart3 },
+  { label: "ML Research", path: "/ml-research", icon: Brain },
   { label: "Reports", path: "/reports", icon: FileBarChart },
   { label: "Integrations", path: "/integrations", icon: Webhook },
   { label: "Notifications", path: "/notifications", icon: Bell },
@@ -69,6 +71,7 @@ const ADMIN_NAV: NavItem[] = [
   { label: "Users", path: "/admin/users", icon: Users },
   { label: "Companies", path: "/admin/companies", icon: Building2 },
   { label: "Analytics", path: "/pm/analytics", icon: BarChart3 },
+  { label: "ML Research", path: "/ml-research", icon: Brain },
   { label: "Reports", path: "/reports", icon: FileBarChart },
   { label: "Audit Logs", path: "/admin/audit", icon: FileText },
   { label: "Security", path: "/admin/security", icon: Lock },

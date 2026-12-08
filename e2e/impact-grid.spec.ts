@@ -39,6 +39,7 @@ test.describe("Impact Grid v6.0 End-to-End Verification", () => {
     await expect(page).toHaveURL(/\/projects\/\d+/);
     await expect(page.getByText(/Engineering Intelligence & Outcomes/i)).toBeVisible();
     await expect(page.getByText(/Graph Nodes/i)).toBeVisible();
+    await expect(page.getByRole("img", { name: /Interactive dependency propagation graph/i })).toBeVisible();
 
     await page.getByRole("button", { name: /Repo Intelligence/i }).click({ force: true });
     await expect(page.getByText(/Files Scanned|No repository snapshot/i)).toBeVisible();
@@ -49,6 +50,11 @@ test.describe("Impact Grid v6.0 End-to-End Verification", () => {
     // Deep-link reload persists authenticated session
     await page.reload();
     await expect(page.getByText(/Engineering Intelligence & Outcomes/i)).toBeVisible();
+
+    // Navigate to ML Research Governance page
+    await page.goto("/ml-research");
+    await expect(page.getByText(/ML Research & Model Governance/i)).toBeVisible();
+    await expect(page.getByText(/effort_cocomo_nasa_v1/i)).toBeVisible();
 
     // Navigate to Scenarios and Reports
     await page.goto("/scenarios");

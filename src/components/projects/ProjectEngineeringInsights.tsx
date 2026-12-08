@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/services/api";
 import { toast } from "@/components/common/Toast";
 import { useCurrencyStore } from "@/stores/currencyStore";
+import { InteractiveDependencyGraph } from "./InteractiveDependencyGraph";
 import {
   GitBranch,
   Code2,
@@ -320,22 +321,16 @@ export function ProjectEngineeringInsights({
               </div>
             )}
 
-            {graphData && graphData.edges.length > 0 ? (
-              <div className="rounded-xl border border-border divide-y divide-border/60 max-h-56 overflow-y-auto">
-                {graphData.edges.map((e, idx) => (
-                  <div key={`${e.from}-${e.to}-${idx}`} className="flex items-center justify-between px-4 py-2 text-xs">
-                    <span className="font-mono">
-                      {e.from} → {e.to}
-                    </span>
-                    <span className="text-muted-foreground capitalize">
-                      {e.relation || "depends_on"} ({e.provenance || "explicit"})
-                    </span>
-                  </div>
-                ))}
-              </div>
+            {graphData ? (
+              <InteractiveDependencyGraph
+                nodes={graphData.nodes || []}
+                edges={graphData.edges || []}
+                cycles={graphData.propagation?.cycles || []}
+                bottlenecks={graphData.propagation?.bottlenecks || []}
+              />
             ) : (
               <p className="text-xs text-muted-foreground">
-                No explicit requirement edges yet — Impact Grid falls back to structural module edges during analysis.
+                Loading dependency graph...
               </p>
             )}
 

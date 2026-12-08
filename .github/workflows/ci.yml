@@ -40,7 +40,7 @@ jobs:
       - name: ML artifact checksum & inference smoke test
         working-directory: backend
         run: |
-          python -c "from app.engines.hybrid_predictor import HybridPredictor; p = HybridPredictor(); res = p.predict_advisory(kloc=15.0, complexity='high', team_size=5, text='payment gateway refactor'); assert 'effort_advisory' in res and 'similarity' in res"
+          python -c "from app.engines.hybrid_predictor import HybridImpactPredictor; res = HybridImpactPredictor.predict({'team_size': 5, 'total_budget': 500000, 'timeline_days': 30, 'stage': 'mid'}, {'change_type': 'refactor', 'priority': 'high', 'description': 'payment gateway refactor', 'affected_modules': ['payment']}, kloc=15.0); assert 'deterministic_estimate' in res and 'ml_advisory' in res and res['ml_advisory']['project_effort_cocomo'] is not None"
 
   frontend:
     name: Frontend Lint, Typecheck, Vitest & Build
@@ -56,3 +56,79 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  postgres-migration:
+    name: PostgreSQL Alembic & Operational Check
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: impact_user
+          POSTGRES_PASSWORD: impact_ci_password
+          POSTGRES_DB: impact_grid_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          pip install -r backend/requirements.txt psycopg2-binary numpy scipy scikit-learn networkx fpdf2 openpyxl
+      - name: Run Alembic upgrade head on PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://impact_user:impact_ci_password@localhost:5432/impact_grid_ci
+          ENVIRONMENT: test
+          SECRET_KEY: ci-deterministic-secret-key-at-least-32-chars
+          SKIP_STARTUP_NETWORK: "true"
+        run: alembic upgrade head
+      - name: Run PostgreSQL operational verification
+        env:
+          DATABASE_URL: postgresql://impact_user:impact_ci_password@localhost:5432/impact_grid_ci
+        run: python scripts/verify_postgres.py
+
+  e2e:
+    name: Playwright End-to-End (Desktop & Mobile)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies & Playwright Chromium
+        run: |
+          pip install -r backend/requirements.txt numpy scipy scikit-learn networkx fpdf2 openpyxl
+          npm ci
+          npx playwright install chromium
+      - name: Start backend & frontend and run Playwright
+        env:
+          ENVIRONMENT: development
+          ENABLE_DEMO_SEED: "true"
+          SKIP_STARTUP_NETWORK: "true"
+          SECRET_KEY: ci-deterministic-secret-key-at-least-32-chars
+          DATABASE_URL: sqlite:////tmp/ci_e2e.db
+        run: |
+          cd backend && alembic upgrade head && uvicorn app.main:app --host 127.0.0.1 --port 5000 &
+          BACKEND_PID=$!
+          cd ..
+          npm run dev -- --host 127.0.0.1 --port 8080 &
+          FRONTEND_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:5000/api/health && curl -sf http://127.0.0.1:8080/; then break; fi
+            sleep 2
+          done
+          npx playwright test --workers=1 --project=desktop-chrome --project=mobile-chrome
+          kill $BACKEND_PID $FRONTEND_PID || true

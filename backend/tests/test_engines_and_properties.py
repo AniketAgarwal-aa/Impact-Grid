@@ -161,3 +161,50 @@ def test_monte_carlo_determinism_and_pareto_frontier():
     assert by_id[1] is True
     assert by_id[2] is False
     assert by_id[3] is True
+
+
+@given(
+    team_size=st.integers(min_value=-5, max_value=25),
+    budget=st.floats(min_value=-1000, max_value=2_000_000, allow_nan=False, allow_infinity=False),
+    timeline=st.integers(min_value=-5, max_value=180),
+)
+@settings(max_examples=30)
+def test_impact_v6_zero_negative_and_breakdown_reconciliation(team_size, budget, timeline):
+    proj = {
+        "team_size": team_size,
+        "total_budget": budget,
+        "timeline_days": timeline,
+        "stage": "mid",
+        "currency": "INR",
+    }
+    chg = {
+        "change_type": "modification",
+        "priority": "medium",
+        "complexity": "medium",
+        "affected_modules": ["api", "API", "database"],
+    }
+    res = ImpactCalculator.calculate(proj, chg, engine_version="6.0")
+    assert sum(res["time_impact"]["breakdown"].values()) == res["time_impact"]["increase"]
+    assert sum(res["effort_impact"]["breakdown"].values()) == res["effort_impact"]["increase"]
+
+    dedup = ImpactCalculator.calculate(
+        proj,
+        {**chg, "affected_modules": ["api", "database"]},
+        engine_version="6.0",
+    )
+    assert res["cost_impact"]["increase"] == dedup["cost_impact"]["increase"]
+    assert res["effort_impact"]["increase"] == dedup["effort_impact"]["increase"]
+
+
+def test_hybrid_predictor_refuses_incomplete_jm1_schema():
+    from app.engines.hybrid_predictor import HybridImpactPredictor
+
+    proj = {"team_size": 4, "total_budget": 200000, "timeline_days": 30, "stage": "mid"}
+    chg = {"change_type": "modification", "priority": "medium", "affected_modules": ["api"]}
+    res = HybridImpactPredictor.predict(
+        proj,
+        chg,
+        repo_metrics={"loc": 120, "v(g)": 8},  # Missing 19 Halstead/McCabe features
+    )
+    assert res["ml_advisory"]["defect_risk"] is None
+    assert "Incomplete JM1 static metric schema" in (res["ml_advisory"]["defect_risk_fallback_reason"] or "")

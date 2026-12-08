@@ -3,13 +3,13 @@ license: mit
 library_name: scikit-learn
 tags:
 - impact-grid
-- effort_fp
+- project_level_effort_desharnais_fp
 ---
 
 # Model Card: `effort_desharnais_fp_v1`
 
 - **Project**: Impact Grid v6.0.0
-- **Task**: `effort_fp`
+- **Task**: `project_level_effort_desharnais_fp`
 - **Architecture**: `random_forest`
 - **Promotion Status**: `experimental`
 - **Dataset Version**: `1.0.0`
