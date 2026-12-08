@@ -120,6 +120,7 @@ jobs:
           SKIP_STARTUP_NETWORK: "true"
           SECRET_KEY: ci-deterministic-secret-key-at-least-32-chars
           DATABASE_URL: sqlite:////tmp/ci_e2e.db
+          RATE_LIMIT_PER_MINUTE: "600"
         run: |
           (cd backend && alembic upgrade head && uvicorn app.main:app --host 127.0.0.1 --port 5000) &
           BACKEND_PID=$!
