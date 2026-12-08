@@ -7,6 +7,7 @@ import asyncio
 import ipaddress
 import logging
 import time
+import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -28,10 +29,12 @@ from .routers import (
     admin,
     analysis,
     analytics,
+    assistant,
     auth,
     change_requests,
     comments,
     companies,
+    digital_twin,
     ml,
     notifications,
     outcomes,
@@ -124,7 +127,9 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
+    req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
     response = await call_next(request)
+    response.headers["X-Request-ID"] = req_id
     if get_settings().is_production:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -190,6 +195,10 @@ async def rate_limiting_middleware(request: Request, call_next):
         return JSONResponse(status_code=429, content={"detail": "Too Many Requests"})
     recent.append(now)
     rate_limits[client_ip] = recent
+    if len(rate_limits) > 5000:
+        stale_keys = [k for k, v in rate_limits.items() if not v or (now - v[-1]) > 120][:1000]
+        for k in stale_keys:
+            rate_limits.pop(k, None)
     return await call_next(request)
 
 
@@ -216,6 +225,8 @@ app.include_router(sprints.router)
 app.include_router(outcomes.router)
 app.include_router(repo_intel.router)
 app.include_router(ml.router)
+app.include_router(digital_twin.router)
+app.include_router(assistant.router)
 
 
 @app.get("/")

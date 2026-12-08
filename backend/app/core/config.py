@@ -63,6 +63,7 @@ class Settings(BaseSettings):
 
     # GitHub optional token for repo intelligence
     GITHUB_TOKEN: str = ""
+    ENABLE_LOCAL_REPO_SCAN: bool = False
 
     @field_validator("ENVIRONMENT")
     @classmethod

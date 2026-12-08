@@ -262,7 +262,21 @@ export const api = {
   getProjectGraph: (projectId: number, modules = "") =>
     get<JsonRecord>(`/graph/project/${projectId}${modules ? `?modules=${encodeURIComponent(modules)}` : ""}`),
   analyzeRepository: (data: unknown) => post<JsonRecord>("/repo-intel/analyze", data),
+  analyzePullRequest: (data: unknown) => post<JsonRecord>("/repo-intel/analyze-pr", data),
   getRepositorySnapshot: (projectId: number) => get<JsonRecord>(`/repo-intel/project/${projectId}`),
+  createProjectSnapshot: (projectId: number, data: { label: string; trigger?: string }) =>
+    post<JsonRecord>(`/twin/projects/${projectId}/snapshots`, data),
+  listProjectSnapshots: (projectId: number) => get<JsonRecord[]>(`/twin/projects/${projectId}/snapshots`),
+  compareProjectSnapshots: (projectId: number, fromId: number, toId: number) =>
+    get<JsonRecord>(`/twin/projects/${projectId}/snapshots/compare?from_id=${fromId}&to_id=${toId}`),
+  getStaleAnalyses: (projectId: number) => get<JsonRecord>(`/twin/projects/${projectId}/stale-analyses`),
+  auditProjectRequirements: (projectId: number) =>
+    get<JsonRecord>(`/twin/projects/${projectId}/requirements/quality-audit`),
+  importProjectRequirements: (projectId: number, data: unknown) =>
+    post<JsonRecord>(`/twin/projects/${projectId}/requirements/import`, data),
+  askAssistant: (projectId: number, question: string) =>
+    post<JsonRecord>("/assistant/query", { project_id: projectId, question }),
+  getPortfolioSummary: () => get<JsonRecord>("/analytics/portfolio"),
   getOutcomes: (projectId?: number) =>
     get<JsonRecord>(`/outcomes${projectId ? `?project_id=${projectId}` : ""}`),
   recordOutcome: (data: unknown) => post<JsonRecord>("/outcomes", data),

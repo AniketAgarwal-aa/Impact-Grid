@@ -22,8 +22,11 @@
 - Frontend checks: `npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`
 - E2E tests: `npx playwright test`
 - Alembic migrations: `cd backend && ../.venv/bin/alembic upgrade head`
+- Safe cache cleanup: `.venv/bin/python scripts/cleanup.py` (dry-run) or `--execute`
 
-## 4. Architecture Boundaries
+## 4. Architecture & Hygiene Boundaries
+- Reuse existing components, engines, and routers before creating new files.
+- Never leave ad-hoc root scripts, temporary DBs, or duplicate documentation; update authoritative docs (`README.md`, `docs/`, `FINAL_RELEASE_REPORT.md`) instead.
 - `backend/app/core/`: centralized validated config, security, database, logging, exceptions
 - `backend/app/engines/`: deterministic math engine (`v5` legacy + `v6` versioned), graph propagation engine, Monte Carlo scenario simulator, repository intelligence, hybrid ML prediction subsystem
 - `backend/app/services/`: domain business logic, authorization checks, export generators, notifications/webhooks

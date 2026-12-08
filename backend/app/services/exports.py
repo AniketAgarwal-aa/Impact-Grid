@@ -7,6 +7,21 @@ from datetime import datetime
 from typing import Any
 
 
+def _csv_safe(val: Any) -> Any:
+    """Prevent spreadsheet formula injection in CSV/XLSX string cells."""
+    if not isinstance(val, str) or not val:
+        return val
+    if val[0] in ("=", "+", "@", "\t", "\r"):
+        return f"'{val}"
+    if val[0] == "-":
+        try:
+            float(val)
+            return val
+        except ValueError:
+            return f"'{val}"
+    return val
+
+
 def _safe_text(val: Any) -> str:
     """Sanitize text for Latin-1 FPDF built-in fonts while keeping ASCII clean."""
     s = str(val if val is not None else "")
@@ -32,7 +47,7 @@ def export_analysis_csv(analysis_data: dict) -> bytes:
     writer = csv.writer(buf)
     writer.writerow(["Section", "Metric", "Value", "Unit / Notes"])
     writer.writerow(["Metadata", "Analysis ID", analysis_data.get("id"), ""])
-    writer.writerow(["Metadata", "Project", analysis_data.get("project_name") or "", ""])
+    writer.writerow(["Metadata", "Project", _csv_safe(analysis_data.get("project_name") or ""), ""])
     writer.writerow(["Metadata", "Calculation Version", analysis_data.get("calculation_version"), ""])
     writer.writerow(["Metadata", "Currency", analysis_data.get("currency"), ""])
     writer.writerow(["Metadata", "Generated At (UTC)", datetime.utcnow().isoformat(), "ISO-8601"])

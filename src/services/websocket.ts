@@ -14,7 +14,7 @@ class ImpactWebSocketClient {
   private attempts = 0;
   private intentionallyClosed = false;
 
-  connect(userId: number): void {
+  async connect(userId: number): Promise<void> {
     const token = localStorage.getItem("access_token");
     if (!token || !userId) return;
     if (this.ws && this.userId === userId && this.ws.readyState <= WebSocket.OPEN) {
@@ -25,15 +25,33 @@ class ImpactWebSocketClient {
     this.userId = userId;
     this.clearTimers();
 
-    const apiBase = import.meta.env.VITE_API_URL as string | undefined;
+    const apiBase = (import.meta.env.VITE_API_URL as string | undefined) || "/api";
+    let ticket = "";
+    try {
+      const resp = await fetch(`${apiBase.replace(/\/$/, "")}/ws/ticket`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ticket?: string };
+        ticket = data.ticket || "";
+      }
+    } catch {
+      // fallback handled below
+    }
+    if (!ticket) {
+      this.scheduleReconnect();
+      return;
+    }
+
     let wsUrl: string;
-    if (apiBase && apiBase.startsWith("http")) {
+    if (apiBase.startsWith("http")) {
       const parsed = new URL(apiBase);
       const proto = parsed.protocol === "https:" ? "wss:" : "ws:";
-      wsUrl = `${proto}//${parsed.host}/ws/${userId}?token=${encodeURIComponent(token)}`;
+      wsUrl = `${proto}//${parsed.host}/ws/${userId}?ticket=${encodeURIComponent(ticket)}`;
     } else {
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      wsUrl = `${proto}//${window.location.host}/ws/${userId}?token=${encodeURIComponent(token)}`;
+      wsUrl = `${proto}//${window.location.host}/ws/${userId}?ticket=${encodeURIComponent(ticket)}`;
     }
 
     try {

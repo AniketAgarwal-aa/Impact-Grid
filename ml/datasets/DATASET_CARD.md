@@ -33,5 +33,8 @@ Impact Grid maintains a strict boundary between **observed real-world software e
 - **Provenance**: Deterministic synthetic generator (`seed=42`, `is_synthetic=true`).
 - **Purpose**: Monte Carlo simulation stress testing, schema validation, and load benchmarking. Not real-world observations.
 
-## 3. Licensing & Redistribution
-- PROMISE / OpenML datasets are used under open research / CC-BY attribution norms. Original donors (Boehm, Menzies, Desharnais, Shepperd, NASA MDP) are credited in all dataset cards.
+## 3. Licensing & Redistribution (Source-by-Source Rights)
+- See `ml/datasets/RIGHTS_MANIFEST.json` for full source URLs, original authors, license evidence, and SHA-256 checksums.
+- **NASA93 & NASA JM1**: US Government / NASA Metrics Data Program public research releases with attribution.
+- **COCOMO-81 & Desharnais**: PROMISE Software Engineering Repository academic research benchmarks; original ARFF headers do not carry an explicit SPDX CC-BY-4.0 grant, so Impact Grid preserves original donor attributions without claiming blanket CC-BY-4.0 ownership over third-party records.
+- **Impact Grid Synthetic Benchmark**: Original project-owned artifact (`MIT` / `CC-BY-4.0`), strictly isolated (`is_synthetic=true`).

@@ -1,9 +1,10 @@
 """ML Research, Evaluation, Hybrid Prediction & Historical Similarity Router (v6.0)."""
 
 import json
+import math
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -15,7 +16,7 @@ from ..engines.hybrid_predictor import (
     ModelRegistryLoader,
 )
 from ..models import Project, User
-from ..services.authz import assert_project_access, get_accessible_project_ids
+from ..services.authz import assert_project_access, assert_requirement_access, get_accessible_project_ids
 
 router = APIRouter(prefix="/api/ml", tags=["ML & Hybrid Prediction"])
 
@@ -33,9 +34,19 @@ class HybridPredictRequest(BaseModel):
     complexity: str | None = None
     affected_modules: list[str] = []
     description: str = ""
-    kloc: float | None = None
+    kloc: float | None = Field(default=None, gt=0, le=100000)
     cocomo_drivers: dict[str, float] | None = None
     repo_metrics: dict[str, float] | None = None
+
+    @field_validator("cocomo_drivers", "repo_metrics")
+    @classmethod
+    def check_finite_dicts(cls, v: dict[str, float] | None) -> dict[str, float] | None:
+        if v is None:
+            return v
+        for k, val in v.items():
+            if not math.isfinite(val):
+                raise ValueError(f"Non-finite value for metric '{k}'")
+        return v
 
 
 class SimilarityQuery(BaseModel):
@@ -92,6 +103,10 @@ async def predict_hybrid(
             "stage": p.stage or data.stage,
         })
         currency = p.currency or currency
+    if data.requirement_id:
+        req = assert_requirement_access(db, current_user, data.requirement_id)
+        if data.project_id and req.project_id != data.project_id:
+            raise HTTPException(400, "Requirement does not belong to specified project")
 
     change_ctx = {
         "requirement_id": data.requirement_id,

@@ -748,3 +748,15 @@ class MLModelArtifact(Base):
     sha256_checksum = Column(String(128))
     status = Column(String(32), default="experimental")  # experimental | approved | retired
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ProjectSnapshot(Base):
+    __tablename__ = "project_snapshots"
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    label = Column(String(120), nullable=False)
+    trigger = Column(String(64), default="manual")  # manual | cr_approved | baseline_init
+    snapshot_json = Column(Text, nullable=False)
+    state_hash = Column(String(64), nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = Column(DateTime, default=datetime.utcnow)

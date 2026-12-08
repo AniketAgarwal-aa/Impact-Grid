@@ -11,6 +11,8 @@ import {
   Plus,
   CheckCircle2,
   AlertTriangle,
+  History,
+  MessageSquare,
 } from "lucide-react";
 
 interface RequirementRef {
@@ -119,7 +121,13 @@ export function ProjectEngineeringInsights({
   onUpdated: () => void;
 }) {
   const { format, convert } = useCurrencyStore();
-  const [tab, setTab] = useState<"graph" | "repo" | "outcomes">("graph");
+  const [tab, setTab] = useState<"graph" | "repo" | "outcomes" | "twin" | "assistant">("graph");
+  const [twinSnapshots, setTwinSnapshots] = useState<Array<Record<string, unknown>>>([]);
+  const [reqAudit, setReqAudit] = useState<{ average_quality_score: number; requirements: Array<Record<string, unknown>> } | null>(null);
+  const [snapLabel, setSnapLabel] = useState("");
+  const [assistantQ, setAssistantQ] = useState("Which modules may be affected if authentication is redesigned?");
+  const [assistantAns, setAssistantAns] = useState<Record<string, unknown> | null>(null);
+  const [asking, setAsking] = useState(false);
   const [graphData, setGraphData] = useState<GraphResponse | null>(null);
   const [snapshot, setSnapshot] = useState<RepoSnapshot | null>(null);
   const [outcomes, setOutcomes] = useState<OutcomeItem[]>([]);
@@ -164,6 +172,8 @@ export function ProjectEngineeringInsights({
       setSummary(typed.accuracy_summary || null);
     }
     if (c) setCalibration(c as unknown as CalibrationResponse);
+    api.listProjectSnapshots(projectId).then((s) => setTwinSnapshots(s || [])).catch(() => {});
+    api.auditProjectRequirements(projectId).then((a) => setReqAudit(a as unknown as { average_quality_score: number; requirements: Array<Record<string, unknown>> })).catch(() => {});
   }, [projectId]);
 
   useEffect(() => {
@@ -276,6 +286,28 @@ export function ProjectEngineeringInsights({
             }`}
           >
             <ClipboardCheck className="h-3.5 w-3.5" /> Actual Outcomes ({outcomes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("twin")}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+              tab === "twin"
+                ? "bg-primary text-primary-foreground"
+                : "border border-border hover:bg-accent"
+            }`}
+          >
+            <History className="h-3.5 w-3.5" /> Digital Twin ({twinSnapshots.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("assistant")}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+              tab === "assistant"
+                ? "bg-primary text-primary-foreground"
+                : "border border-border hover:bg-accent"
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" /> Evidence Assistant
           </button>
         </div>
       </div>
@@ -570,6 +602,137 @@ export function ProjectEngineeringInsights({
                   Record Outcome
                 </button>
               </form>
+            )}
+          </div>
+        )}
+
+        {tab === "twin" && (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-sm">Project Digital Twin & Time Machine</h3>
+                <p className="text-muted-foreground">
+                  Capture immutable project state snapshots and inspect requirement quality scores.
+                </p>
+              </div>
+              {canManage && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={snapLabel}
+                    onChange={(e) => setSnapLabel(e.target.value)}
+                    placeholder="Snapshot label (e.g. Sprint 4 Baseline)"
+                    className="rounded-xl border border-border bg-background px-3 py-1.5 text-xs w-56"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!snapLabel.trim()) {
+                        toast.error("Enter a snapshot label");
+                        return;
+                      }
+                      try {
+                        await api.createProjectSnapshot(projectId, { label: snapLabel.trim() });
+                        setSnapLabel("");
+                        toast.success("Digital Twin snapshot captured");
+                        loadAll();
+                      } catch (err: unknown) {
+                        toast.error((err as Error).message || "Snapshot failed");
+                      }
+                    }}
+                    className="rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                  >
+                    Capture Snapshot
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {twinSnapshots.length > 0 ? (
+              <div className="rounded-xl border border-border divide-y divide-border/60 max-h-48 overflow-y-auto">
+                {twinSnapshots.map((s) => (
+                  <div key={String(s.id)} className="flex items-center justify-between px-4 py-2.5">
+                    <div>
+                      <span className="font-semibold">{String(s.label)}</span>
+                      <span className="ml-2 text-muted-foreground">({String(s.requirements_count)} reqs · {String(s.dependencies_count)} deps)</span>
+                    </div>
+                    <span className="font-mono text-[11px] text-muted-foreground">{String(s.state_hash).slice(0, 12)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground">No snapshots captured yet.</p>
+            )}
+
+            {reqAudit && (
+              <div className="rounded-xl border border-border p-4 space-y-2">
+                <div className="flex justify-between font-semibold">
+                  <span>Requirement Quality Audit</span>
+                  <span className="text-primary">Avg Score: {reqAudit.average_quality_score}/100</span>
+                </div>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {reqAudit.requirements.map((r) => (
+                    <div key={String(r.requirement_id)} className="flex justify-between rounded bg-muted/40 px-2.5 py-1.5">
+                      <span className="truncate pr-2">{String(r.title)}</span>
+                      <span className="font-mono shrink-0">{String(r.quality_score)}/100</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "assistant" && (
+          <div className="space-y-4 text-xs">
+            <div>
+              <h3 className="font-semibold text-sm">Evidence-Backed Engineering Assistant (Read-Only)</h3>
+              <p className="text-muted-foreground">
+                Queries authorized project requirements, dependency graphs, impact analyses, and historical outcomes with citations.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={assistantQ}
+                onChange={(e) => setAssistantQ(e.target.value)}
+                placeholder="Ask about dependencies, cost drivers, or similar changes..."
+                className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs"
+              />
+              <button
+                type="button"
+                disabled={asking}
+                onClick={async () => {
+                  if (!assistantQ.trim()) return;
+                  setAsking(true);
+                  try {
+                    const res = await api.askAssistant(projectId, assistantQ);
+                    setAssistantAns(res);
+                  } catch (err: unknown) {
+                    toast.error((err as Error).message || "Assistant query failed");
+                  } finally {
+                    setAsking(false);
+                  }
+                }}
+                className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {asking ? "Querying..." : "Ask"}
+              </button>
+            </div>
+            {assistantAns && (
+              <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-2">
+                <p className="leading-relaxed text-foreground">{String(assistantAns.answer || "")}</p>
+                {Array.isArray(assistantAns.citations) && assistantAns.citations.length > 0 && (
+                  <div className="pt-2 border-t border-border/60">
+                    <div className="font-semibold mb-1">Evidence Citations</div>
+                    <ul className="space-y-0.5 text-muted-foreground">
+                      {(assistantAns.citations as Array<Record<string, unknown>>).map((c, idx) => (
+                        <li key={idx}>• [{String(c.type)}] {String(c.label)}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

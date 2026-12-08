@@ -366,3 +366,74 @@ async def usage_analytics(
         },
         "actions_breakdown": {action: count for action, count in audit_counts},
     }
+
+
+@router.get("/portfolio")
+async def portfolio_summary(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Tenant-isolated multi-project portfolio intelligence summary."""
+    accessible = get_accessible_project_ids(db, current_user)
+    proj_q = db.query(Project)
+    if accessible is not None:
+        if not accessible:
+            return {
+                "total_projects": 0,
+                "budgets_by_currency": {},
+                "total_team_capacity": 0,
+                "pending_cr_backlog": 0,
+                "approved_crs": 0,
+                "projects": [],
+            }
+        proj_q = proj_q.filter(Project.id.in_(accessible))
+
+    projects = proj_q.order_by(Project.id.asc()).all()
+    budgets_by_currency: dict[str, float] = {}
+    total_team = 0
+    pending_cr_total = 0
+    approved_cr_total = 0
+    proj_items = []
+
+    for p in projects:
+        cur = p.currency or "INR"
+        budgets_by_currency[cur] = round(budgets_by_currency.get(cur, 0.0) + float(p.budget or 0), 2)
+        total_team += int(p.team_size or 0)
+        req_ids = [r.id for r in db.query(Requirement.id).filter(Requirement.project_id == p.id).all()]
+        pending_crs = (
+            db.query(ChangeRequest)
+            .filter(ChangeRequest.requirement_id.in_(req_ids), ChangeRequest.status.in_(["submitted", "analyzed", "under_review"]))
+            .count()
+            if req_ids
+            else 0
+        )
+        approved_crs = (
+            db.query(ChangeRequest)
+            .filter(ChangeRequest.requirement_id.in_(req_ids), ChangeRequest.status == "approved")
+            .count()
+            if req_ids
+            else 0
+        )
+        pending_cr_total += pending_crs
+        approved_cr_total += approved_crs
+        proj_items.append({
+            "id": p.id,
+            "name": p.name,
+            "stage": p.stage,
+            "currency": cur,
+            "budget": float(p.budget or 0),
+            "team_size": p.team_size,
+            "initial_duration": p.initial_duration,
+            "pending_cr_backlog": pending_crs,
+            "approved_crs": approved_crs,
+        })
+
+    return {
+        "total_projects": len(projects),
+        "budgets_by_currency": budgets_by_currency,
+        "total_team_capacity": total_team,
+        "pending_cr_backlog": pending_cr_total,
+        "approved_crs": approved_cr_total,
+        "projects": proj_items,
+        "note": "Budgets are grouped by native project currency without implicit FX conversion.",
+    }

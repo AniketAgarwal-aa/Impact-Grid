@@ -208,17 +208,38 @@ class RepositoryIntelligenceEngine:
             except (ValueError, TypeError):
                 pass
 
+        MAX_FILE_BYTES = 512_000
+        MAX_DEPTH = 12
+        SENSITIVE_PATTERNS = (".env", ".pem", ".key", "id_rsa", "credentials", "secret", "kaggle.json")
+
         for path in sorted(root.rglob("*")):
             if len(files_analyzed) >= max_files:
                 break
             if any(part in IGNORE_DIRS for part in path.parts):
                 continue
+            if path.is_symlink():
+                continue
             if not path.is_file():
+                continue
+            try:
+                resolved_file = path.resolve()
+                if root not in resolved_file.parents and resolved_file != root:
+                    continue
+            except OSError:
+                continue
+            rel = path.relative_to(root).as_posix()
+            if len(Path(rel).parts) > MAX_DEPTH:
+                continue
+            low_name = path.name.lower()
+            if any(pat in low_name for pat in SENSITIVE_PATTERNS):
                 continue
             if path.suffix not in (".py", ".ts", ".tsx", ".js", ".jsx", ".sql"):
                 continue
-
-            rel = path.relative_to(root).as_posix()
+            try:
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    continue
+            except OSError:
+                continue
             bucket = cls._module_bucket(rel)
             module_files[bucket].append(rel)
             module_graph.add_node(bucket)
@@ -271,7 +292,7 @@ class RepositoryIntelligenceEngine:
         ]
 
         return {
-            "repository_path": str(root),
+            "repository_path": "workspace://.",
             "files_scanned": len(files_analyzed),
             "test_files_count": len(test_files),
             "api_endpoints_count": len(api_endpoints),
