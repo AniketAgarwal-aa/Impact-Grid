@@ -82,7 +82,7 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: |
-          pip install -r backend/requirements.txt psycopg2-binary numpy scipy scikit-learn networkx fpdf2 openpyxl
+          pip install -r backend/requirements.txt psycopg2-binary "psycopg[binary]>=3.2.0" numpy scipy scikit-learn networkx fpdf2 openpyxl
       - name: Run Alembic upgrade head on PostgreSQL
         working-directory: backend
         env:
