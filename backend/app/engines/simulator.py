@@ -203,3 +203,79 @@ class ScenarioSimulator:
                     break
             annotated.append({**c, "is_pareto_optimal": not dominated})
         return annotated
+
+    @staticmethod
+    def simulate_multiple(
+        project_ctx: Dict[str, Any],
+        changes: List[Dict[str, Any]],
+        currency: str = "INR",
+    ) -> Dict[str, Any]:
+        """
+        Evaluate multiple simultaneous change requests while deduplicating shared modules
+        and shared dependency blast radius so overlapping implementation/testing effort
+        is not double-counted.
+        """
+        individual = [
+            ImpactEngineV6.calculate(project_ctx, ch, currency=currency)
+            for ch in changes
+        ]
+        naive_cost = round(sum(float(r["cost_impact"]["increase"]) for r in individual), 2)
+        naive_hours = round(sum(float(r["effort_impact"]["increase_hours"]) for r in individual), 2)
+        naive_days = sum(int(r["time_impact"]["increase"]) for r in individual)
+
+        seen_modules: set[str] = set()
+        shared_modules: set[str] = set()
+        for ch in changes:
+            for mod in ch.get("affected_modules") or []:
+                m_low = str(mod).strip().lower()
+                if m_low in seen_modules:
+                    shared_modules.add(m_low)
+                seen_modules.add(m_low)
+
+        priority_rank = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+        max_priority = max(
+            (str(ch.get("priority", "medium")).lower() for ch in changes),
+            key=lambda p: priority_rank.get(p, 2),
+            default="medium",
+        )
+        combined_change = {
+            "change_type": "architectural" if len(changes) >= 3 else str(changes[0].get("change_type", "modification")),
+            "priority": max_priority,
+            "complexity": "high" if len(seen_modules) >= 3 else "medium",
+            "affected_modules": sorted(seen_modules),
+        }
+        combined = ImpactEngineV6.calculate(project_ctx, combined_change, currency=currency)
+        # Ensure combined deduplicated effort is bounded between max(individual) and naive_sum
+        max_ind_hrs = max((float(r["effort_impact"]["increase_hours"]) for r in individual), default=0.0)
+        dedup_hours = round(min(naive_hours, max(max_ind_hrs, float(combined["effort_impact"]["increase_hours"]))), 2)
+        ratio = (dedup_hours / naive_hours) if naive_hours > 0 else 1.0
+        dedup_cost = round(naive_cost * ratio, 2)
+        dedup_days = max(
+            max((int(r["time_impact"]["increase"]) for r in individual), default=0),
+            int(round(naive_days * ratio)),
+        )
+
+        return {
+            "change_count": len(changes),
+            "currency": currency,
+            "engine_version": "6.0",
+            "unique_modules": sorted(seen_modules),
+            "deduplicated_shared_modules": sorted(shared_modules),
+            "naive_sum": {
+                "cost_increase": naive_cost,
+                "effort_increase_hours": naive_hours,
+                "time_increase_days": naive_days,
+            },
+            "deduplicated_combined": {
+                "cost_increase": dedup_cost,
+                "effort_increase_hours": dedup_hours,
+                "time_increase_days": dedup_days,
+                "deduplication_savings_hours": round(max(0.0, naive_hours - dedup_hours), 2),
+                "risk_score": combined["risk_score"],
+                "risk_level": combined["risk_level"],
+            },
+            "assumptions": [
+                "Shared affected_modules across simultaneous CRs share integration and regression testing overhead.",
+                "Deduplicated effort is bounded between max(single CR effort) and naive sum of individual CRs.",
+            ],
+        }

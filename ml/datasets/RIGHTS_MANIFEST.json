@@ -78,6 +78,24 @@
       "derived_model_conditions": "Chronological co-change baseline evaluated; Recall@5=0.0 due to small sample (28 commits); structural AST remains primary.",
       "restrictions": "Small single-repo sample; static co-change does not imply causal runtime dependency.",
       "sha256": "aa5e75cb892fc0348ae7a18aa77ce59dfec66dfdb0df527890e42245df6d0e75"
+    },
+    {
+      "dataset": "multi_repo_cochange_observed.csv",
+      "raw_sources": ["ml/datasets/build_multi_repo_cochange.py"],
+      "source_urls": [
+        "https://github.com/AniketAgarwal-aa/Impact-Grid",
+        "https://github.com/pallets/click",
+        "https://github.com/fastapi/fastapi"
+      ],
+      "original_authors": ["Impact Grid Project (MIT)", "Pallets (BSD-3-Clause)", "Sebastián Ramírez / FastAPI (MIT)"],
+      "dataset_version": "1.0.0",
+      "applicable_license": "MIT & BSD-3-Clause (commit metadata only, no source code redistribution)",
+      "redistribution_rights": "Permissive MIT/BSD-3-Clause commit path metadata.",
+      "modification_rights": "Permitted with attribution.",
+      "attribution_requirements": "Retain source repository URLs and license notices.",
+      "derived_model_conditions": "Chronological evaluation (61 queries): hybrid_module_cochange MRR@5=0.3628 vs popularity 0.3071.",
+      "restrictions": "Metadata-only co-change does not imply causal runtime dependency.",
+      "sha256": "9d827b94aa17140174b7e0c7138d67e8e30ba40e66074faa16b8f04a4ecc28c0"
     }
   ]
 }

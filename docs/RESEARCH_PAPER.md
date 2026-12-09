@@ -103,6 +103,20 @@ Software change impact analysis requires answering four coupled questions before
 
 ---
 
+## 6.5 Multi-Repository Co-Change & Cold-Start Study
+
+An initial single-repository chronological study on `Impact-Grid` (`28` filtered commits, `19` train / `9` test) yielded `Recall@5 = 0.0` (`MRR@5 = 0.0`) vs popularity baseline `0.1111` due to 100% cold-start test files absent from the training window. To test whether temporal decay and structural module fallback resolve cold-start sparsity, we collected `197` filtered maintenance commits (`2–50` files) across three permissive open-source repositories (`Impact-Grid` MIT, `pallets/click` BSD-3-Clause, `fastapi/fastapi` MIT) using blobless git metadata (`ml/datasets/build_multi_repo_cochange.py`).
+
+Across `61` chronological held-out test queries (70/30 per-repo split):
+- **Popularity baseline**: `Recall@5 = 0.4590` (95% CI `[0.3357, 0.5902]`), `Precision@5 = 0.1443`, `MRR@5 = 0.3071`, `nDCG@5 = 0.2527`, `coverage = 1.000`.
+- **Raw co-change frequency**: `Recall@5 = 0.3607` (`[0.2459, 0.4754]`), `Precision@5 = 0.1082`, `MRR@5 = 0.2984`, `nDCG@5 = 0.2532`, `coverage = 0.6230`.
+- **Temporally weighted co-change (30-day decay)**: `Recall@5 = 0.3934` (`[0.2701, 0.5246]`), `Precision@5 = 0.1410`, `MRR@5 = 0.3082`, `nDCG@5 = 0.2840`, `coverage = 0.6230`.
+- **Hybrid temporal co-change + module directory fallback**: `Recall@5 = 0.4590` (`[0.3279, 0.5902]`), **`Precision@5 = 0.1541`**, **`MRR@5 = 0.3628`**, **`nDCG@5 = 0.3173`**, `coverage = 0.8689`.
+
+These results empirically support keeping structural AST/module analysis primary while combining temporally decayed co-change for ranking.
+
+---
+
 ## 7. Threats to Validity, Ethics & Limitations
 
 1. **Historical Domain Shift**: COCOMO81/NASA93 (1981–1993 aerospace/defense) and JM1 (C modules) do not directly represent modern web/microservices change-request deltas. Impact Grid enforces strict schema guards (`HybridImpactPredictor` refuses inference if Halstead/McCabe features are missing) and uses deterministic PERT + tenant-calibrated actual outcomes as the primary engine.

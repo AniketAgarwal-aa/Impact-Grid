@@ -1,10 +1,10 @@
 {
   "title": "Impact Grid SE Effort & Defect Benchmarks",
-  "id": "aniketagarwal/impact-grid-se-benchmarks",
+  "id": "aniketagarwal10aa/impact-grid-se-benchmarks",
   "licenses": [
     {
-      "name": "CC-BY-4.0"
+      "name": "other"
     }
   ],
-  "description": "Deduplicated and schema-validated PROMISE/NASA effort & defect datasets plus strictly isolated synthetic stress-test data."
+  "description": "Deduplicated PROMISE/NASA SE benchmarks (NASA93/JM1 US Gov public domain; COCOMO81/Desharnais PROMISE academic benchmarks with original attribution, not relicensed CC-BY-4.0) plus MIT project-owned synthetic stress-test data."
 }

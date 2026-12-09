@@ -17,6 +17,7 @@ from ..engines.github_intel import (
     fetch_branches,
     fetch_pull_detail_and_files,
     fetch_pulls,
+    sanitize_github_error,
     validate_repo_full_name,
 )
 from ..engines.graph_engine import DependencyGraphEngine
@@ -190,7 +191,7 @@ def _build_pr_impact_report(
     extra_meta: dict | None = None,
 ) -> dict:
     changed_symbols = re.findall(
-        r"^\+.*?\b(?:def|async def|class|function|export function|export const|interface|type)\s+([A-Za-z0-9_]+)",
+        r"^\+.*?\b(?:def|async def|class|function|export function|export const|interface|type|func|fn|struct|pub fn)\s+([A-Za-z0-9_]+)",
         diff_text,
         flags=re.MULTILINE,
     )
@@ -430,9 +431,9 @@ async def list_github_branches(
         branches = await fetch_branches(repo_name, token=token)
         return {"repo_full_name": repo_name, "branches": branches}
     except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"GitHub API error ({exc.response.status_code})") from exc
+        raise HTTPException(status_code=502, detail=sanitize_github_error(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to contact GitHub API: {exc}") from exc
+        raise HTTPException(status_code=502, detail=sanitize_github_error(exc)) from exc
 
 
 @router.get("/repo-intel/github/{project_id}/pulls")
@@ -448,9 +449,9 @@ async def list_github_pulls(
         pulls = await fetch_pulls(repo_name, state=state, token=token)
         return {"repo_full_name": repo_name, "pulls": pulls}
     except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"GitHub API error ({exc.response.status_code})") from exc
+        raise HTTPException(status_code=502, detail=sanitize_github_error(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to contact GitHub API: {exc}") from exc
+        raise HTTPException(status_code=502, detail=sanitize_github_error(exc)) from exc
 
 
 @router.post("/repo-intel/github/{project_id}/analyze-pr")
@@ -465,25 +466,29 @@ async def analyze_github_pr(
     try:
         pr_info = await fetch_pull_detail_and_files(repo_name, data.pr_number, token=token)
     except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"GitHub API error ({exc.response.status_code})") from exc
+        raise HTTPException(status_code=502, detail=sanitize_github_error(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to fetch PR from GitHub: {exc}") from exc
+        raise HTTPException(status_code=502, detail=sanitize_github_error(exc)) from exc
 
+    lookup_files = list(dict.fromkeys(pr_info["changed_files"] + pr_info.get("previous_filenames", [])))
     report = _build_pr_impact_report(
         db,
         project_id,
         pr_info["pr_title"],
-        pr_info["changed_files"],
+        lookup_files,
         pr_info["diff_text"],
         extra_meta={
             "source": "github_api",
             "repo_full_name": repo_name,
             "pr_number": pr_info["pr_number"],
+            "commits_count": pr_info.get("commits_count", 0),
             "html_url": pr_info["html_url"],
             "base_ref": pr_info["base_ref"],
             "base_sha": pr_info["base_sha"],
             "head_ref": pr_info["head_ref"],
             "head_sha": pr_info["head_sha"],
+            "file_categories": pr_info.get("file_categories", {}),
+            "truncated_pages": pr_info.get("truncated_pages", False),
             "file_stats": pr_info["file_stats"],
         },
     )

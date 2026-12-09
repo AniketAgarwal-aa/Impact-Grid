@@ -49,6 +49,14 @@
       "is_synthetic": false,
       "provenance": "Impact Grid project-owned git commit history (pinned SHA 770fe3315904cb873c87f0e9b7fd0e25c6287aad, MIT)",
       "sha256": "aa5e75cb892fc0348ae7a18aa77ce59dfec66dfdb0df527890e42245df6d0e75"
+    },
+    {
+      "name": "multi_repo_cochange_observed",
+      "path": "ml/datasets/processed/multi_repo_cochange_observed.csv",
+      "rows": 197,
+      "is_synthetic": false,
+      "provenance": "Blobless commit metadata from Impact-Grid (MIT), pallets/click (BSD-3-Clause), and fastapi/fastapi (MIT)",
+      "sha256": "9d827b94aa17140174b7e0c7138d67e8e30ba40e66074faa16b8f04a4ecc28c0"
     }
   ]
 }

@@ -1,0 +1,88 @@
+{
+  "dataset": "multi_repo_cochange_observed",
+  "total_filtered_commits": 197,
+  "repositories": [
+    {
+      "repo": "Impact-Grid",
+      "license": "MIT",
+      "pinned_head_sha": "c59e358b7512cd7f604d60ff100547f003e2eb0d",
+      "filtered_commits": 29,
+      "train_commits": 20,
+      "test_commits": 9
+    },
+    {
+      "repo": "pallets/click",
+      "license": "BSD-3-Clause",
+      "pinned_head_sha": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0",
+      "filtered_commits": 84,
+      "train_commits": 58,
+      "test_commits": 26
+    },
+    {
+      "repo": "fastapi/fastapi",
+      "license": "MIT",
+      "pinned_head_sha": "91a970723a78d4d7fc0ec91f67a143c5eb61a616",
+      "filtered_commits": 84,
+      "train_commits": 58,
+      "test_commits": 26
+    }
+  ],
+  "sha256": "9d827b94aa17140174b7e0c7138d67e8e30ba40e66074faa16b8f04a4ecc28c0",
+  "chronological_results_at_5": {
+    "popularity": {
+      "queries": 61,
+      "recall_at_5": 0.459,
+      "recall_at_5_ci95": [
+        0.3357,
+        0.5902
+      ],
+      "precision_at_5": 0.1443,
+      "mrr_at_5": 0.3071,
+      "ndcg_at_5": 0.2527,
+      "candidate_coverage": 1.0
+    },
+    "cochange_freq": {
+      "queries": 61,
+      "recall_at_5": 0.3607,
+      "recall_at_5_ci95": [
+        0.2459,
+        0.4754
+      ],
+      "precision_at_5": 0.1082,
+      "mrr_at_5": 0.2984,
+      "ndcg_at_5": 0.2532,
+      "candidate_coverage": 0.623
+    },
+    "temporal_cochange": {
+      "queries": 61,
+      "recall_at_5": 0.3934,
+      "recall_at_5_ci95": [
+        0.2701,
+        0.5246
+      ],
+      "precision_at_5": 0.141,
+      "mrr_at_5": 0.3082,
+      "ndcg_at_5": 0.284,
+      "candidate_coverage": 0.623
+    },
+    "hybrid_module_cochange": {
+      "queries": 61,
+      "recall_at_5": 0.459,
+      "recall_at_5_ci95": [
+        0.3279,
+        0.5902
+      ],
+      "precision_at_5": 0.1541,
+      "mrr_at_5": 0.3628,
+      "ndcg_at_5": 0.3173,
+      "candidate_coverage": 0.8689
+    }
+  },
+  "failure_analysis_of_initial_28_commit_study": [
+    "Initial 28-commit Impact-Grid study suffered severe cold-start: 100% of test commits touched newly introduced files absent from the 19-commit train window.",
+    "Adding module-directory fallback (hybrid_module_cochange) resolves cold-start candidate coverage gaps when file-pair history is empty."
+  ],
+  "limitations": [
+    "Metadata-only commit co-change does not distinguish causal runtime dependencies from incidental multi-file refactors."
+  ]
+}

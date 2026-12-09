@@ -3,6 +3,7 @@ Authenticated & Tenant-Scoped WebSocket Router (/ws/{user_id})
 Supports DB-backed single-use tickets, active session revocation, room authorization, and bounded payloads.
 """
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -197,7 +198,15 @@ async def websocket_endpoint(
         )
 
         while True:
-            raw = await websocket.receive_text()
+            try:
+                raw = await asyncio.wait_for(websocket.receive_text(), timeout=30.0)
+            except asyncio.TimeoutError:
+                ok, reason, _ = _validate_live_session(user_id, ticket_jti)
+                if not ok:
+                    await manager.disconnect_user(user_id, code=1008, reason=reason)
+                    return
+                continue
+
             ok, reason, safe_name = _validate_live_session(user_id, ticket_jti)
             if not ok:
                 await manager.disconnect_user(user_id, code=1008, reason=reason)

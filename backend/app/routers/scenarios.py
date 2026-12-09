@@ -349,3 +349,40 @@ async def evaluate_pareto_scenarios(
         "scenarios": evaluated,
         "pareto_optimal_count": sum(1 for c in evaluated if c["is_pareto_optimal"]),
     }
+
+
+class MultiCRSimulationRequest(BaseModel):
+    project_id: int
+    change_request_ids: list[int] = Field(min_length=2, max_length=10)
+
+
+@router.post("/simulate-multi")
+async def simulate_multiple_change_requests(
+    data: MultiCRSimulationRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    project = assert_project_access(db, current_user, data.project_id)
+    changes: list[dict] = []
+    for cr_id in data.change_request_ids:
+        cr = db.query(ChangeRequest).filter(ChangeRequest.id == cr_id).first()
+        if not cr:
+            raise HTTPException(404, f"ChangeRequest #{cr_id} not found")
+        req = db.query(Requirement).filter(Requirement.id == cr.requirement_id).first()
+        if not req or req.project_id != project.id:
+            raise HTTPException(403, f"ChangeRequest #{cr_id} does not belong to project #{project.id}")
+        changes.append({
+            "requirement_id": cr.requirement_id,
+            "change_type": cr.change_type,
+            "priority": cr.priority,
+            "complexity": cr.complexity,
+            "affected_modules": json.loads(cr.affected_modules or "[]"),
+        })
+    project_ctx = {
+        "project_id": project.id,
+        "team_size": project.team_size or 5,
+        "total_budget": float(project.budget or 0),
+        "timeline_days": project.initial_duration or 30,
+        "stage": project.stage or "mid",
+    }
+    return ScenarioSimulator.simulate_multiple(project_ctx, changes, currency=project.currency or "INR")

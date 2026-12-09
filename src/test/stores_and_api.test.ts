@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { api, getAccessToken, setAccessToken } from "@/services/api";
+import { api, APIError, getAccessToken, setAccessToken } from "@/services/api";
+import { useAuthStore } from "@/stores/authStore";
 import { useCurrencyStore } from "@/stores/currencyStore";
+import { useNotificationStore } from "@/stores/notificationStore";
 import { useThemeStore } from "@/stores/themeStore";
 
 describe("Frontend stores and API client", () => {
@@ -60,5 +62,57 @@ describe("Frontend stores and API client", () => {
     expect(getAccessToken()).toBe("fresh-access");
     expect(localStorage.getItem("access_token")).toBeNull();
     expect(localStorage.getItem("refresh_token")).toBeNull();
+  });
+
+  it("manages authStore role helpers and clears in-memory token on logout", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ message: "ok" }), { status: 200 })),
+    );
+    const store = useAuthStore.getState();
+    store.setToken("mem-token", "rt-unused", {
+      id: 7,
+      email: "pm@acme.com",
+      full_name: "PM",
+      role: "project_manager",
+      company_id: 1,
+      is_verified: true,
+    });
+    expect(getAccessToken()).toBe("mem-token");
+    expect(useAuthStore.getState().isPM()).toBe(true);
+    expect(useAuthStore.getState().isAdmin()).toBe(false);
+    expect(useAuthStore.getState().canApprove()).toBe(true);
+
+    await useAuthStore.getState().logout();
+    expect(getAccessToken()).toBeNull();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it("tracks unread notification counts across setItems, markReadLocal, and removeLocal", () => {
+    const nStore = useNotificationStore.getState();
+    nStore.setItems([
+      { id: 1, title: "A", is_read: false },
+      { id: 2, title: "B", is_read: true },
+      { id: 3, title: "C", is_read: false },
+    ]);
+    expect(useNotificationStore.getState().count).toBe(2);
+    nStore.markReadLocal(1);
+    expect(useNotificationStore.getState().count).toBe(1);
+    nStore.removeLocal(3);
+    expect(useNotificationStore.getState().count).toBe(0);
+    nStore.increment();
+    expect(useNotificationStore.getState().count).toBe(1);
+    nStore.reset();
+    expect(useNotificationStore.getState().count).toBe(0);
+  });
+
+  it("throws typed APIError with backend detail on HTTP error responses", async () => {
+    setAccessToken("valid-token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ detail: "Project not found" }), { status: 404 })),
+    );
+    await expect(api.getProject(999)).rejects.toThrow(APIError);
+    await expect(api.getProject(999)).rejects.toMatchObject({ status: 404, detail: "Project not found" });
   });
 });
