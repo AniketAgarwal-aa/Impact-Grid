@@ -1,17 +1,20 @@
 {
-  "status": "PREPARED_LOCAL_PENDING_UPLOAD_AUTHORIZATION",
+  "status": "SYNCHRONIZED_WITH_PUBLISHED_URLS",
   "huggingface_dir": "ml/hf_kaggle/huggingface",
   "kaggle_dir": "ml/hf_kaggle/kaggle",
-  "models_prepared": [
+  "models_published": [
     "effort_cocomo_nasa_v1",
     "effort_desharnais_fp_v1",
     "defect_risk_jm1_v1"
   ],
-  "datasets_prepared": [
+  "datasets_published": [
     "effort_cocomo_nasa_observed",
     "effort_desharnais_observed",
     "risk_defects_jm1_observed",
     "impact_grid_synthetic_benchmark"
+  ],
+  "datasets_local_only": [
+    "impact_grid_cochange_observed"
   ],
   "feasibility_summary": {
     "task_A_project_effort_cocomo_nasa": "approved",
@@ -21,6 +24,7 @@
     "task_D_module_static_defect_risk_jm1": "approved",
     "task_E_requirement_understanding": "retrieval_tfidf_lightweight_active",
     "task_F_dependency_prediction": "repository_ast_and_git_cochange_active",
-    "task_G_historical_similarity": "tfidf_cosine_retrieval_active"
+    "task_G_historical_similarity": "tfidf_cosine_retrieval_active",
+    "task_H_cochange_frequency_baseline": "negative_finding_recall_at_5_0.0_on_28_commits"
   }
 }

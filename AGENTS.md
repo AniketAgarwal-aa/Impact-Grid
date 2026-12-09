@@ -15,7 +15,10 @@
 4. **Portability**: All code, scripts, and tests must use relative paths or environment variables—zero hardcoded machine paths, Windows drive letters, or CRLF-only assumptions. Must run cleanly on macOS ARM64 (8 GB RAM), Linux, and Windows.
 5. **Resource Discipline**: Local target machine has 8 GB RAM and constrained SSD free space. Keep Python/Node dependencies lean; avoid heavyweight DL runtimes unless strictly justified and within disk/RAM bounds.
 6. **Git Discipline**: Commit verified milestones to `release/v6-reengineering`. Never force-push, rewrite public history, or commit `.env`, `.db`, credentials, or `.local-backups/`.
-7. **Durable State**: Keep `EXECUTION_STATE.md`, `REQUIREMENTS_TRACEABILITY.md`, and `DECISIONS.md` updated at every major milestone so work can resume cleanly across sessions.
+7. **Permanent Milestone-Based Platform Sync Policy**:
+   - **GitHub**: Group logically related verified changes into coherent commits (features, security fixes, migrations, research milestones, cleanup, release blockers); push after secret/security checks; inspect remote CI. Never push broken builds or temporary files.
+   - **Hugging Face & Kaggle**: Update only when a model, dataset, feature schema, evaluation, or licensing/card documentation materially changes. Never re-upload unchanged weights/datasets after unrelated UI/backend edits.
+8. **Durable State**: Keep `EXECUTION_STATE.md`, `REQUIREMENTS_TRACEABILITY.md`, and `DECISIONS.md` updated at every major milestone so work can resume cleanly across sessions.
 
 ## 3. Standard Commands (Cross-Platform)
 - Backend tests: `cd backend && ../.venv/bin/pytest` (or `pytest` in activated venv)

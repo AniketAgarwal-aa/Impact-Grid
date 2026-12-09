@@ -56,24 +56,41 @@ logger = logging.getLogger(__name__)
 
 
 async def _background_currency_refresh() -> None:
+    db = SessionLocal()
     try:
         from .currency import refresh_rates_in_db
+        from .services.coordination import release_job_lock, try_acquire_job_lock
 
-        db = SessionLocal()
+        if not try_acquire_job_lock(db, "currency_refresh", lease_seconds=120, min_interval_seconds=300):
+            return
         try:
             await refresh_rates_in_db(db)
-        finally:
-            db.close()
+            release_job_lock(db, "currency_refresh", status="ok")
+        except Exception as exc:
+            release_job_lock(db, "currency_refresh", status="error", error=str(exc))
+            raise
     except Exception as exc:
         logger.warning("Background currency refresh skipped: %s", exc)
+    finally:
+        db.close()
 
 
 def _cleanup_audit_logs() -> None:
     db = SessionLocal()
     try:
-        cutoff = datetime.utcnow() - timedelta(days=90)
-        db.query(AuditLog).filter(AuditLog.created_at < cutoff).delete()
-        db.commit()
+        from .services.coordination import release_job_lock, try_acquire_job_lock
+
+        if not try_acquire_job_lock(db, "cleanup_audit_logs", lease_seconds=300, min_interval_seconds=3600):
+            return
+        try:
+            cutoff = datetime.utcnow() - timedelta(days=90)
+            db.query(AuditLog).filter(AuditLog.created_at < cutoff).delete()
+            db.commit()
+            release_job_lock(db, "cleanup_audit_logs", status="ok")
+        except Exception as exc:
+            db.rollback()
+            release_job_lock(db, "cleanup_audit_logs", status="error", error=str(exc))
+            raise
     except Exception as exc:
         logger.warning("Audit log cleanup error: %s", exc)
         db.rollback()

@@ -22,6 +22,7 @@
 - Only use public datasets with verified permissive or research-compatible redistribution terms (e.g., PROMISE/NASA MDP public CSVs, public GitHub commit metadata where licensed).
 - Never republish third-party pretrained weights under Impact Grid's name.
 - Prepare Hugging Face and Kaggle artifacts locally with full model/dataset cards and checksums, and obtain explicit user authorization before uploading publicly.
+- Update Hugging Face / Kaggle only on material artifact, schema, evaluation, or licensing/card changes; skip unchanged artifacts. Never change public repository visibility without explicit authorization.
 
 ## 4. Operational & Monetary Guardrails
 - Free-first architecture: zero mandatory paid APIs or cloud subscriptions.

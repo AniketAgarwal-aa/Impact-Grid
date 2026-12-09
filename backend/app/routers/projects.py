@@ -31,6 +31,7 @@ from ..services.authz import (
 )
 from ..utils.audit import log_audit
 from ..utils.email import _send, send_verification_email
+from ..websocket_manager import manager
 
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
 
@@ -355,6 +356,7 @@ async def remove_member(
         raise HTTPException(status_code=404, detail="Member not found")
     db.delete(a)
     db.commit()
+    manager.revoke_room_access(user_id, f"project:{project_id}")
     log_audit(db, current_user.id, "DELETE", "project_assignment", project_id, company_id=project.company_id)
     return {"message": "Member removed"}
 

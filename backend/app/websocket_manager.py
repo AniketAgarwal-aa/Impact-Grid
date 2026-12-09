@@ -14,20 +14,44 @@ from fastapi import WebSocket
 class ConnectionManager:
     """Manages active WebSocket connections per user and per room."""
 
+    MAX_CONNECTIONS = 1000
+
     def __init__(self) -> None:
         # user_id → WebSocket
         self.active: dict[int, WebSocket] = {}
         # room_key → set of user_ids (e.g. "analysis:42", "project:7")
         self.rooms: dict[str, set[int]] = defaultdict(set)
-        # user_id → {room_key: True} — fast lookup of user's rooms
+        # user_id → set of room_keys — fast lookup of user's rooms
         self.user_rooms: dict[int, set[str]] = defaultdict(set)
 
     # ── Connection lifecycle ──────────────────────────────────────────────
 
     async def connect(self, websocket: WebSocket, user_id: int) -> None:
+        if len(self.active) >= self.MAX_CONNECTIONS and user_id not in self.active:
+            await websocket.close(code=1013, reason="Server connection capacity reached")
+            return
+        old_ws = self.active.get(user_id)
+        if old_ws and old_ws is not websocket:
+            try:
+                await old_ws.close(code=1008, reason="Superseded by new connection")
+            except Exception:
+                pass
         await websocket.accept()
         self.active[user_id] = websocket
         print(f"[WS] User {user_id} connected. Total: {len(self.active)}")
+
+    async def disconnect_user(self, user_id: int, code: int = 1008, reason: str = "Session revoked") -> None:
+        """Actively close and clean up a live WebSocket connection on logout/revocation."""
+        ws = self.active.get(user_id)
+        self.disconnect(user_id)
+        if ws:
+            try:
+                await ws.close(code=code, reason=reason)
+            except Exception:
+                pass
+
+    def revoke_room_access(self, user_id: int, room: str) -> None:
+        self.leave_room(user_id, room)
 
     def disconnect(self, user_id: int) -> None:
         self.active.pop(user_id, None)

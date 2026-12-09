@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@/stores/authStore";
+import { getAccessToken } from "@/services/api";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:5000";
 const HEARTBEAT_INTERVAL = 30_000; // 30 seconds
@@ -57,17 +58,36 @@ export function useWebSocket(): UseWebSocketReturn {
     [],
   );
 
-  const connect = useCallback(() => {
-    const token = localStorage.getItem("access_token");
+  const connect = useCallback(async () => {
+    const token = getAccessToken();
     if (!user?.id || !isAuthenticated || !token) return;
     if (ws.current?.readyState === WebSocket.OPEN) return;
 
-    const apiBase = import.meta.env.VITE_API_URL as string | undefined;
+    const apiBase = (import.meta.env.VITE_API_URL as string | undefined) || "/api";
+    let ticket = "";
+    try {
+      const resp = await fetch(`${apiBase.replace(/\/$/, "")}/ws/ticket`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "X-Requested-With": "XMLHttpRequest",
+        },
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { ticket?: string };
+        ticket = data.ticket || "";
+      }
+    } catch {
+      // handled below
+    }
+    if (!ticket) return;
+
     const baseWs = import.meta.env.VITE_WS_URL
       || (apiBase && apiBase.startsWith("http")
         ? `${apiBase.startsWith("https") ? "wss" : "ws"}://${new URL(apiBase).host}`
         : `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`);
-    const url = `${baseWs}/ws/${user.id}?token=${encodeURIComponent(token)}`;
+    const url = `${baseWs}/ws/${user.id}?ticket=${encodeURIComponent(ticket)}`;
     const socket = new WebSocket(url);
     ws.current = socket;
 

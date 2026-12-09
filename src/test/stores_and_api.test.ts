@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { api } from "@/services/api";
+import { api, getAccessToken, setAccessToken } from "@/services/api";
 import { useCurrencyStore } from "@/stores/currencyStore";
 import { useThemeStore } from "@/stores/themeStore";
 
@@ -24,9 +24,8 @@ describe("Frontend stores and API client", () => {
     store.setCurrency("INR");
   });
 
-  it("uses single-flight refresh lock when concurrent requests get 401", async () => {
-    localStorage.setItem("access_token", "expired-access");
-    localStorage.setItem("refresh_token", "valid-refresh");
+  it("uses single-flight refresh lock when concurrent requests get 401 without localStorage tokens", async () => {
+    setAccessToken("expired-access");
 
     let refreshCalls = 0;
     let projectCalls = 0;
@@ -38,7 +37,7 @@ describe("Frontend stores and API client", () => {
         if (url.endsWith("/auth/refresh")) {
           refreshCalls += 1;
           return new Response(
-            JSON.stringify({ access_token: "fresh-access", refresh_token: "fresh-refresh" }),
+            JSON.stringify({ access_token: "fresh-access" }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         }
@@ -58,6 +57,8 @@ describe("Frontend stores and API client", () => {
 
     await Promise.all([api.getProjects(), api.getProjects()]);
     expect(refreshCalls).toBe(1);
-    expect(localStorage.getItem("access_token")).toBe("fresh-access");
+    expect(getAccessToken()).toBe("fresh-access");
+    expect(localStorage.getItem("access_token")).toBeNull();
+    expect(localStorage.getItem("refresh_token")).toBeNull();
   });
 });

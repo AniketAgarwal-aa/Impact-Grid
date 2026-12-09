@@ -4,6 +4,7 @@ User mgmt + Analytics + Audit + Settings + IP Whitelist (IpWhitelist table) + En
 """
 
 import ipaddress
+import json
 import os
 from datetime import datetime, timedelta
 
@@ -24,10 +25,12 @@ from ..models import (
     Project,
     SystemSetting,
     User,
+    UserSession,
 )
 from ..schemas import AdminUserCreate, AdminUserUpdate, RoleUpdate, SettingUpdate
 from ..utils.audit import log_audit
 from ..utils.email import send_verification_email
+from ..websocket_manager import manager
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
@@ -192,7 +195,22 @@ async def update_user(
     for k, v in incoming.items():
         setattr(user, k, v)
     user.updated_at = datetime.utcnow()
+    revoked = (
+        ("is_active" in incoming and not user.is_active)
+        or ("role" in incoming and incoming["role"] != old["role"])
+        or ("company_id" in incoming)
+    )
+    if revoked:
+        db.query(UserSession).filter(UserSession.user_id == user.id).delete()
+        try:
+            prefs = json.loads(user.preferences or "{}")
+            prefs.pop("active_jti", None)
+            user.preferences = json.dumps(prefs)
+        except (ValueError, TypeError):
+            pass
     db.commit()
+    if revoked:
+        await manager.disconnect_user(user_id, code=1008, reason="Account permissions or status changed")
     log_audit(
         db,
         current_user.id,

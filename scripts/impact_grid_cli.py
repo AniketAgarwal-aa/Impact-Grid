@@ -59,6 +59,26 @@ def main() -> None:
     p_ask.add_argument("--project-id", type=int, required=True)
     p_ask.add_argument("--question", required=True)
 
+    p_snaps = sub.add_parser("snapshots", help="List Digital Twin snapshots for a project")
+    p_snaps.add_argument("--project-id", type=int, required=True)
+
+    p_csnap = sub.add_parser("create-snapshot", help="Create Digital Twin snapshot")
+    p_csnap.add_argument("--project-id", type=int, required=True)
+    p_csnap.add_argument("--label", required=True)
+
+    p_pr = sub.add_parser("analyze-pr", help="Analyze PR changed files/diff")
+    p_pr.add_argument("--project-id", type=int, required=True)
+    p_pr.add_argument("--title", default="")
+    p_pr.add_argument("--files", nargs="*", default=[])
+
+    p_rq = sub.add_parser("req-quality", help="Audit requirement quality for a project")
+    p_rq.add_argument("--project-id", type=int, required=True)
+
+    p_out = sub.add_parser("outcomes", help="Get actual outcomes summary for a project")
+    p_out.add_argument("--project-id", type=int, required=True)
+
+    sub.add_parser("export-scenarios", help="Export scenarios as JSON")
+
     args = parser.parse_args()
 
     if args.command == "login":
@@ -87,6 +107,30 @@ def main() -> None:
             token=args.token,
             body={"project_id": args.project_id, "question": args.question},
         )
+    elif args.command == "snapshots":
+        res = _request(args.base_url, f"/api/twin/projects/{args.project_id}/snapshots", token=args.token)
+    elif args.command == "create-snapshot":
+        res = _request(
+            args.base_url,
+            f"/api/twin/projects/{args.project_id}/snapshots",
+            method="POST",
+            token=args.token,
+            body={"label": args.label},
+        )
+    elif args.command == "analyze-pr":
+        res = _request(
+            args.base_url,
+            "/api/repo-intel/analyze-pr",
+            method="POST",
+            token=args.token,
+            body={"project_id": args.project_id, "pr_title": args.title, "changed_files": args.files},
+        )
+    elif args.command == "req-quality":
+        res = _request(args.base_url, f"/api/twin/projects/{args.project_id}/requirements/quality-audit", token=args.token)
+    elif args.command == "outcomes":
+        res = _request(args.base_url, f"/api/outcomes/project/{args.project_id}", token=args.token)
+    elif args.command == "export-scenarios":
+        res = _request(args.base_url, "/api/scenarios/export?format=json", token=args.token)
     else:
         parser.print_help()
         sys.exit(1)

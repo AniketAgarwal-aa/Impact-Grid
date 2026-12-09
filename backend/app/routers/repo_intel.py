@@ -5,17 +5,25 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..core.config import ROOT_DIR, get_settings
 from ..database import get_db
 from ..dependencies import get_current_user
+from ..engines.github_intel import (
+    fetch_branches,
+    fetch_pull_detail_and_files,
+    fetch_pulls,
+    validate_repo_full_name,
+)
 from ..engines.graph_engine import DependencyGraphEngine
 from ..engines.repo_intel import RepositoryIntelligenceEngine
-from ..models import RepositoryConnection, RepositorySnapshot, Requirement, User
+from ..models import RepositoryConnection, RepositorySnapshot, Requirement, SystemSetting, User
 from ..services.authz import assert_project_access, assert_project_manage
+from ..utils.encryption import decrypt_value, encrypt_value
 
 router = APIRouter(prefix="/api", tags=["Graph & Repository Intelligence"])
 
@@ -173,6 +181,99 @@ class PRAnalyzeRequest(BaseModel):
     diff_text: str = ""
 
 
+def _build_pr_impact_report(
+    db: Session,
+    project_id: int,
+    pr_title: str,
+    files: list[str],
+    diff_text: str,
+    extra_meta: dict | None = None,
+) -> dict:
+    changed_symbols = re.findall(
+        r"^\+.*?\b(?:def|async def|class|function|export function|export const|interface|type)\s+([A-Za-z0-9_]+)",
+        diff_text,
+        flags=re.MULTILINE,
+    )
+    affected_modules = sorted({RepositoryIntelligenceEngine._module_bucket(f) for f in files})
+    api_changes = [f for f in files if "router" in f.lower() or "/api/" in f.lower()]
+    migration_changes = [f for f in files if "alembic/versions" in f.lower() or "migration" in f.lower()]
+    test_files_touched = [f for f in files if RepositoryIntelligenceEngine._is_test_file(f)]
+
+    reqs = db.query(Requirement).filter(Requirement.project_id == project_id).all()
+    matching_reqs = []
+    search_tokens = {tok for f in files for tok in re.split(r"[/._-]+", f.lower()) if len(tok) >= 4}
+    for r in reqs:
+        r_text = f"{r.title} {r.description or ''}".lower()
+        if any(tok in r_text for tok in search_tokens):
+            matching_reqs.append({"id": r.id, "title": r.title})
+
+    snap = (
+        db.query(RepositorySnapshot)
+        .filter(RepositorySnapshot.project_id == project_id)
+        .order_by(RepositorySnapshot.created_at.desc())
+        .first()
+    )
+    cochange_suggestions: list[str] = []
+    confirmed_structural_deps: list[dict[str, str]] = []
+    potentially_impacted_tests: list[str] = list(test_files_touched)
+    if snap and snap.churn_json:
+        try:
+            churn = json.loads(snap.churn_json)
+            for edge in churn.get("co_changes", []):
+                if edge["file_a"] in files and edge["file_b"] not in files:
+                    cochange_suggestions.append(edge["file_b"])
+                elif edge["file_b"] in files and edge["file_a"] not in files:
+                    cochange_suggestions.append(edge["file_a"])
+        except (ValueError, TypeError):
+            pass
+    if snap and snap.graph_json:
+        try:
+            edges = json.loads(snap.graph_json)
+            for edge in edges:
+                src = edge.get("from", "")
+                dst = edge.get("to", "")
+                if dst in files and src not in files:
+                    confirmed_structural_deps.append({"dependent": src, "target": dst, "relation": edge.get("relation", "imports")})
+                    if RepositoryIntelligenceEngine._is_test_file(src) and src not in potentially_impacted_tests:
+                        potentially_impacted_tests.append(src)
+        except (ValueError, TypeError):
+            pass
+
+    risks = []
+    if migration_changes:
+        risks.append("Database migration modified — verify downgrade path and PostgreSQL compatibility.")
+    if api_changes and not test_files_touched:
+        risks.append("API router modified without corresponding test file changes in this PR.")
+    if any(m in ("authentication", "security", "payment") for m in affected_modules):
+        risks.append("Security/payment-sensitive module touched — require security review.")
+
+    out = {
+        "project_id": project_id,
+        "pr_title": pr_title,
+        "directly_modified_files": files,
+        "changed_files": files,
+        "changed_symbols": list(dict.fromkeys(changed_symbols))[:30],
+        "affected_modules": affected_modules,
+        "confirmed_structural_dependencies": confirmed_structural_deps[:25],
+        "historically_associated_files": sorted(set(cochange_suggestions))[:15],
+        "cochange_suggestions": sorted(set(cochange_suggestions))[:15],
+        "potentially_impacted_components": affected_modules,
+        "potentially_impacted_tests": sorted(set(potentially_impacted_tests))[:20],
+        "confirmed_runtime_behavior": [],
+        "api_changes": api_changes,
+        "migration_changes": migration_changes,
+        "test_files_touched": test_files_touched,
+        "matching_requirements": matching_reqs[:15],
+        "engineering_risks": risks,
+        "limitations": [
+            "Static diff, AST dependency, and git co-change inspection only; does not execute PR code or guarantee runtime behavior.",
+        ],
+    }
+    if extra_meta:
+        out.update(extra_meta)
+    return out
+
+
 @router.post("/repo-intel/analyze-pr")
 async def analyze_pull_request_impact(
     data: PRAnalyzeRequest,
@@ -188,59 +289,218 @@ async def analyze_pull_request_impact(
             if m.strip() not in files:
                 files.append(m.strip())
 
-    changed_symbols = re.findall(r"^\+.*?\b(?:def|async def|class|function|export function|export const)\s+([A-Za-z0-9_]+)", data.diff_text, flags=re.MULTILINE)
-    affected_modules = sorted({RepositoryIntelligenceEngine._module_bucket(f) for f in files})
-    api_changes = [f for f in files if "router" in f.lower() or "/api/" in f.lower()]
-    migration_changes = [f for f in files if "alembic/versions" in f.lower() or "migration" in f.lower()]
-    test_files_touched = [f for f in files if RepositoryIntelligenceEngine._is_test_file(f)]
+    return _build_pr_impact_report(db, data.project_id, data.pr_title, files, data.diff_text)
 
-    reqs = db.query(Requirement).filter(Requirement.project_id == data.project_id).all()
-    matching_reqs = []
-    search_tokens = {tok for f in files for tok in re.split(r"[/._-]+", f.lower()) if len(tok) >= 4}
-    for r in reqs:
-        r_text = f"{r.title} {r.description or ''}".lower()
-        if any(tok in r_text for tok in search_tokens):
-            matching_reqs.append({"id": r.id, "title": r.title})
 
-    snap = (
-        db.query(RepositorySnapshot)
-        .filter(RepositorySnapshot.project_id == data.project_id)
-        .order_by(RepositorySnapshot.created_at.desc())
+class GitHubRepoRegisterRequest(BaseModel):
+    project_id: int
+    repo_full_name: str = Field(min_length=3, max_length=200)
+    default_branch: str = Field(default="main", min_length=1, max_length=120)
+    token: str | None = None
+
+
+class GitHubPRAnalyzeRequest(BaseModel):
+    pr_number: int = Field(ge=1)
+
+
+def _get_github_conn_and_token(db: Session, project_id: int) -> tuple[RepositoryConnection, str, str | None]:
+    conn = (
+        db.query(RepositoryConnection)
+        .filter(
+            RepositoryConnection.project_id == project_id,
+            RepositoryConnection.source_type == "github",
+        )
         .first()
     )
-    cochange_suggestions = []
-    if snap and snap.churn_json:
-        try:
-            churn = json.loads(snap.churn_json)
-            for edge in churn.get("co_changes", []):
-                if edge["file_a"] in files and edge["file_b"] not in files:
-                    cochange_suggestions.append(edge["file_b"])
-                elif edge["file_b"] in files and edge["file_a"] not in files:
-                    cochange_suggestions.append(edge["file_a"])
-        except (ValueError, TypeError):
-            pass
+    if not conn:
+        raise HTTPException(status_code=404, detail="No GitHub repository registered for this project")
+    repo_name = conn.location.replace("github://", "", 1)
+    token_setting = (
+        db.query(SystemSetting)
+        .filter(SystemSetting.key == f"github.token.project.{project_id}")
+        .first()
+    )
+    token = decrypt_value(token_setting.value) if (token_setting and token_setting.value) else None
+    if not token:
+        token = get_settings().GITHUB_TOKEN or None
+    return conn, repo_name, token
 
-    risks = []
-    if migration_changes:
-        risks.append("Database migration modified — verify downgrade path and PostgreSQL compatibility.")
-    if api_changes and not test_files_touched:
-        risks.append("API router modified without corresponding test file changes in this PR.")
-    if any(m in ("authentication", "security", "payment") for m in affected_modules):
-        risks.append("Security/payment-sensitive module touched — require security review.")
 
+@router.post("/repo-intel/github/register")
+async def register_github_repository(
+    data: GitHubRepoRegisterRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_manage(db, current_user, data.project_id)
+    try:
+        repo_name = validate_repo_full_name(data.repo_full_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    conn = (
+        db.query(RepositoryConnection)
+        .filter(
+            RepositoryConnection.project_id == data.project_id,
+            RepositoryConnection.source_type == "github",
+        )
+        .first()
+    )
+    branch = data.default_branch.strip()
+    if not conn:
+        conn = RepositoryConnection(
+            project_id=data.project_id,
+            source_type="github",
+            location=f"github://{repo_name}",
+            default_branch=branch,
+            created_by=current_user.id,
+        )
+        db.add(conn)
+    else:
+        conn.location = f"github://{repo_name}"
+        conn.default_branch = branch
+
+    setting_key = f"github.token.project.{data.project_id}"
+    token_row = db.query(SystemSetting).filter(SystemSetting.key == setting_key).first()
+    if data.token is not None:
+        if data.token.strip():
+            enc = encrypt_value(data.token.strip())
+            if not token_row:
+                token_row = SystemSetting(key=setting_key, value=enc)
+                db.add(token_row)
+            else:
+                token_row.value = enc
+        elif token_row:
+            db.delete(token_row)
+            token_row = None
+
+    db.commit()
+    db.refresh(conn)
+    has_tok = bool((token_row and token_row.value) or get_settings().GITHUB_TOKEN)
     return {
+        "id": conn.id,
         "project_id": data.project_id,
-        "pr_title": data.pr_title,
-        "changed_files": files,
-        "changed_symbols": changed_symbols[:30],
-        "affected_modules": affected_modules,
-        "api_changes": api_changes,
-        "migration_changes": migration_changes,
-        "test_files_touched": test_files_touched,
-        "matching_requirements": matching_reqs[:15],
-        "cochange_suggestions": sorted(set(cochange_suggestions))[:15],
-        "engineering_risks": risks,
-        "limitations": [
-            "Static diff and co-change inspection only; does not execute PR code or guarantee runtime behavior.",
-        ],
+        "repo_full_name": repo_name,
+        "default_branch": conn.default_branch,
+        "has_token": has_tok,
     }
+
+
+@router.get("/repo-intel/github/{project_id}/connection")
+async def get_github_connection(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_access(db, current_user, project_id)
+    conn = (
+        db.query(RepositoryConnection)
+        .filter(
+            RepositoryConnection.project_id == project_id,
+            RepositoryConnection.source_type == "github",
+        )
+        .first()
+    )
+    if not conn:
+        return {"connected": False, "project_id": project_id}
+    token_row = (
+        db.query(SystemSetting)
+        .filter(SystemSetting.key == f"github.token.project.{project_id}")
+        .first()
+    )
+    return {
+        "connected": True,
+        "project_id": project_id,
+        "repo_full_name": conn.location.replace("github://", "", 1),
+        "default_branch": conn.default_branch or "main",
+        "has_token": bool((token_row and token_row.value) or get_settings().GITHUB_TOKEN),
+        "last_analyzed_at": conn.last_analyzed_at.isoformat() if conn.last_analyzed_at else None,
+    }
+
+
+@router.get("/repo-intel/github/{project_id}/branches")
+async def list_github_branches(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_access(db, current_user, project_id)
+    _, repo_name, token = _get_github_conn_and_token(db, project_id)
+    try:
+        branches = await fetch_branches(repo_name, token=token)
+        return {"repo_full_name": repo_name, "branches": branches}
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"GitHub API error ({exc.response.status_code})") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to contact GitHub API: {exc}") from exc
+
+
+@router.get("/repo-intel/github/{project_id}/pulls")
+async def list_github_pulls(
+    project_id: int,
+    state: str = "open",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_access(db, current_user, project_id)
+    _, repo_name, token = _get_github_conn_and_token(db, project_id)
+    try:
+        pulls = await fetch_pulls(repo_name, state=state, token=token)
+        return {"repo_full_name": repo_name, "pulls": pulls}
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"GitHub API error ({exc.response.status_code})") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to contact GitHub API: {exc}") from exc
+
+
+@router.post("/repo-intel/github/{project_id}/analyze-pr")
+async def analyze_github_pr(
+    project_id: int,
+    data: GitHubPRAnalyzeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_access(db, current_user, project_id)
+    conn, repo_name, token = _get_github_conn_and_token(db, project_id)
+    try:
+        pr_info = await fetch_pull_detail_and_files(repo_name, data.pr_number, token=token)
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"GitHub API error ({exc.response.status_code})") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch PR from GitHub: {exc}") from exc
+
+    report = _build_pr_impact_report(
+        db,
+        project_id,
+        pr_info["pr_title"],
+        pr_info["changed_files"],
+        pr_info["diff_text"],
+        extra_meta={
+            "source": "github_api",
+            "repo_full_name": repo_name,
+            "pr_number": pr_info["pr_number"],
+            "html_url": pr_info["html_url"],
+            "base_ref": pr_info["base_ref"],
+            "base_sha": pr_info["base_sha"],
+            "head_ref": pr_info["head_ref"],
+            "head_sha": pr_info["head_sha"],
+            "file_stats": pr_info["file_stats"],
+        },
+    )
+    conn.last_analyzed_at = datetime.utcnow()
+    snap = RepositorySnapshot(
+        connection_id=conn.id,
+        project_id=project_id,
+        summary_json=json.dumps({
+            "source": "github_pr",
+            "repo_full_name": repo_name,
+            "pr_number": pr_info["pr_number"],
+            "files_changed": len(pr_info["changed_files"]),
+            "modules_detected": report["affected_modules"],
+        }),
+        graph_json=json.dumps(report["confirmed_structural_dependencies"]),
+        churn_json=json.dumps({"co_changes": [], "pr_head_sha": pr_info["head_sha"]}),
+    )
+    db.add(snap)
+    db.commit()
+    return {"snapshot_id": snap.id, **report}

@@ -41,6 +41,14 @@
       "is_synthetic": true,
       "provenance": "Synthetic scenario stress-test generator (seed=42); NOT real-world observations",
       "sha256": "a8af1b7864d2626d793413397d0a1146ce734cbe788d18fb51ccd2d6573429bf"
+    },
+    {
+      "name": "impact_grid_cochange_observed",
+      "path": "ml/datasets/processed/impact_grid_cochange_observed.csv",
+      "rows": 28,
+      "is_synthetic": false,
+      "provenance": "Impact Grid project-owned git commit history (pinned SHA 770fe3315904cb873c87f0e9b7fd0e25c6287aad, MIT)",
+      "sha256": "aa5e75cb892fc0348ae7a18aa77ce59dfec66dfdb0df527890e42245df6d0e75"
     }
   ]
 }

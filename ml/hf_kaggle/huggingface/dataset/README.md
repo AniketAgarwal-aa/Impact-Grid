@@ -1,5 +1,6 @@
 ---
-license: cc-by-4.0
+license: other
+license_name: mixed-academic-and-public-domain
 task_categories:
 - tabular-regression
 - tabular-classification
@@ -15,11 +16,11 @@ tags:
 Curated, deduplicated, and schema-validated software engineering datasets prepared by Impact Grid (`v6.0.0`).
 Includes both **observed public PROMISE/NASA datasets** (`is_synthetic=false`) and a strictly separated **synthetic simulator stress-test dataset** (`is_synthetic=true`).
 
-## Provenance & Attribution
-- **COCOMO-81 & NASA-93**: PROMISE Software Engineering Repository (Boehm 1981; NASA; Menzies et al.).
-- **Desharnais**: PROMISE Repository (J. M. Desharnais 1989; M. Shepperd).
-- **NASA JM1**: PROMISE / NASA Metrics Data Program (`1,973` exact duplicate rows removed to prevent leakage).
-- **Synthetic Benchmark**: Deterministic Impact Grid simulation benchmark (`seed=42`). Never presented as real-world observation.
+## Licensing & Provenance Notice
+Third-party PROMISE datasets are **not** relicensed under CC-BY-4.0:
+- **NASA93 & NASA JM1**: US Government / NASA Metrics Data Program public research releases with attribution (`1,973` exact duplicate rows removed from JM1 to prevent leakage).
+- **COCOMO-81 & Desharnais**: PROMISE Software Engineering Repository academic benchmarks (Boehm 1981; Desharnais 1989; Shepperd) without explicit SPDX license headers; retained with original attribution for non-commercial academic reproducibility.
+- **Synthetic Benchmark**: Project-owned deterministic simulation benchmark (`seed=42`, MIT). Never presented as real-world observation.
 
 ## Files & SHA-256 Checksums
 | Dataset | Rows | Synthetic | SHA-256 |

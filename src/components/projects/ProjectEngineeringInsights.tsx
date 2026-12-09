@@ -134,6 +134,12 @@ export function ProjectEngineeringInsights({
   const [summary, setSummary] = useState<OutcomeSummary | null>(null);
   const [calibration, setCalibration] = useState<CalibrationResponse | null>(null);
   const [scanningRepo, setScanningRepo] = useState(false);
+  const [ghRepoInput, setGhRepoInput] = useState("");
+  const [ghConn, setGhConn] = useState<Record<string, unknown> | null>(null);
+  const [ghPulls, setGhPulls] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedPr, setSelectedPr] = useState("");
+  const [prReport, setPrReport] = useState<Record<string, unknown> | null>(null);
+  const [analyzingPr, setAnalyzingPr] = useState(false);
 
   const [depForm, setDepForm] = useState({
     source_id: requirements[0]?.id ? String(requirements[0].id) : "",
@@ -174,6 +180,12 @@ export function ProjectEngineeringInsights({
     if (c) setCalibration(c as unknown as CalibrationResponse);
     api.listProjectSnapshots(projectId).then((s) => setTwinSnapshots(s || [])).catch(() => {});
     api.auditProjectRequirements(projectId).then((a) => setReqAudit(a as unknown as { average_quality_score: number; requirements: Array<Record<string, unknown>> })).catch(() => {});
+    api.getGithubConnection(projectId).then((res) => {
+      setGhConn(res);
+      if (res && typeof res.repo_full_name === "string") {
+        setGhRepoInput(res.repo_full_name);
+      }
+    }).catch(() => {});
   }, [projectId]);
 
   useEffect(() => {
@@ -471,6 +483,124 @@ export function ProjectEngineeringInsights({
                 No repository snapshot stored yet.
               </div>
             )}
+
+            <div className="rounded-xl border border-border p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-semibold">GitHub Repository & Pull Request Intelligence</h4>
+                  <p className="text-[11px] text-muted-foreground">
+                    Register an authorized GitHub repository (`owner/repo`) to inspect PRs and impacted components.
+                  </p>
+                </div>
+                {ghConn?.connected && (
+                  <span className="rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2.5 py-0.5 text-[11px] font-medium">
+                    Connected: {String(ghConn.repo_full_name)}
+                  </span>
+                )}
+              </div>
+
+              {canManage && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={ghRepoInput}
+                    onChange={(e) => setGhRepoInput(e.target.value)}
+                    placeholder="owner/repo (e.g. AniketAgarwal-aa/Impact-Grid)"
+                    aria-label="GitHub repository owner/repo"
+                    className="flex-1 min-w-[220px] rounded-xl border border-border bg-background px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!ghRepoInput.trim()) return;
+                      try {
+                        const res = await api.registerGithubRepo({ project_id: projectId, repo_full_name: ghRepoInput.trim() });
+                        setGhConn({ connected: true, ...res });
+                        toast.success("GitHub repository registered");
+                      } catch (err: unknown) {
+                        toast.error((err as Error).message || "Failed to register GitHub repo");
+                      }
+                    }}
+                    className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                  >
+                    Register Repo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await api.getGithubPulls(projectId);
+                        const list = Array.isArray(res.pulls) ? (res.pulls as Array<Record<string, unknown>>) : [];
+                        setGhPulls(list);
+                        if (list[0]?.number) setSelectedPr(String(list[0].number));
+                        toast.success(`Loaded ${list.length} open PR(s)`);
+                      } catch (err: unknown) {
+                        toast.error((err as Error).message || "Failed to load GitHub PRs");
+                      }
+                    }}
+                    className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                  >
+                    Load Open PRs
+                  </button>
+                </div>
+              )}
+
+              {ghPulls.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedPr}
+                    onChange={(e) => setSelectedPr(e.target.value)}
+                    aria-label="Select GitHub Pull Request"
+                    className="flex-1 min-w-[220px] rounded-xl border border-border bg-background px-3 py-1.5 text-xs"
+                  >
+                    {ghPulls.map((pr) => (
+                      <option key={String(pr.number)} value={String(pr.number)}>
+                        #{String(pr.number)} — {String(pr.title)} ({String(pr.base_ref)} ← {String(pr.head_ref)})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={analyzingPr || !selectedPr}
+                    onClick={async () => {
+                      setAnalyzingPr(true);
+                      try {
+                        const rep = await api.analyzeGithubPr(projectId, Number(selectedPr));
+                        setPrReport(rep);
+                        toast.success("PR impact report generated");
+                      } catch (err: unknown) {
+                        toast.error((err as Error).message || "Failed to analyze PR");
+                      } finally {
+                        setAnalyzingPr(false);
+                      }
+                    }}
+                    className="rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    {analyzingPr ? "Analyzing..." : "Analyze PR"}
+                  </button>
+                </div>
+              )}
+
+              {prReport && (
+                <div className="rounded-xl border border-border bg-accent/20 p-3 space-y-2 text-xs">
+                  <div className="font-semibold">
+                    PR #{String(prReport.pr_number || "")}: {String(prReport.pr_title || "")}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Modified: {Array.isArray(prReport.directly_modified_files) ? prReport.directly_modified_files.length : 0} file(s) ·
+                    Modules: {Array.isArray(prReport.potentially_impacted_components) ? (prReport.potentially_impacted_components as string[]).join(", ") : "none"} ·
+                    Tests: {Array.isArray(prReport.potentially_impacted_tests) ? prReport.potentially_impacted_tests.length : 0}
+                  </div>
+                  {Array.isArray(prReport.engineering_risks) && prReport.engineering_risks.length > 0 && (
+                    <ul className="list-disc pl-4 text-[11px] text-amber-600 dark:text-amber-400">
+                      {(prReport.engineering_risks as string[]).map((r, i) => (
+                        <li key={i}>{r}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

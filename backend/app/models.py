@@ -760,3 +760,23 @@ class ProjectSnapshot(Base):
     state_hash = Column(String(64), nullable=False)
     created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class WebSocketTicket(Base):
+    __tablename__ = "ws_tickets"
+    id = Column(Integer, primary_key=True)
+    ticket_hash = Column(String(128), nullable=False, unique=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    jti = Column(String(128))
+    expires_at = Column(DateTime, nullable=False, index=True)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class JobCoordinationLock(Base):
+    __tablename__ = "job_coordination_locks"
+    job_name = Column(String(120), primary_key=True)
+    locked_until = Column(DateTime, nullable=True)
+    last_run_at = Column(DateTime, nullable=True)
+    last_status = Column(String(32), default="idle")
+    last_error = Column(Text, nullable=True)

@@ -3,6 +3,8 @@
  * Supports heartbeat ping/pong, room subscriptions, and exponential backoff reconnect.
  */
 
+import { getAccessToken } from "./api";
+
 export type WSListener = (event: { type: string; payload: Record<string, unknown>; timestamp?: string }) => void;
 
 class ImpactWebSocketClient {
@@ -15,7 +17,7 @@ class ImpactWebSocketClient {
   private intentionallyClosed = false;
 
   async connect(userId: number): Promise<void> {
-    const token = localStorage.getItem("access_token");
+    const token = getAccessToken();
     if (!token || !userId) return;
     if (this.ws && this.userId === userId && this.ws.readyState <= WebSocket.OPEN) {
       return;
@@ -30,7 +32,11 @@ class ImpactWebSocketClient {
     try {
       const resp = await fetch(`${apiBase.replace(/\/$/, "")}/ws/ticket`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: "include",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "X-Requested-With": "XMLHttpRequest",
+        },
       });
       if (resp.ok) {
         const data = (await resp.json()) as { ticket?: string };

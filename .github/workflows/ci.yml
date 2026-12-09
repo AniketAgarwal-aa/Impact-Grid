@@ -36,11 +36,12 @@ jobs:
         run: alembic upgrade head
       - name: Pytest with coverage
         working-directory: backend
-        run: pytest --cov=app --cov-report=term-missing -v
-      - name: ML artifact checksum & inference smoke test
+        run: pytest --cov=app --cov-report=term-missing --cov-fail-under=78 -v
+      - name: ML artifact checksum, manifest & SBOM validation
         working-directory: backend
         run: |
           python -c "from app.engines.hybrid_predictor import HybridImpactPredictor; res = HybridImpactPredictor.predict({'team_size': 5, 'total_budget': 500000, 'timeline_days': 30, 'stage': 'mid'}, {'change_type': 'refactor', 'priority': 'high', 'description': 'payment gateway refactor', 'affected_modules': ['payment']}, kloc=15.0); assert 'deterministic_estimate' in res and 'ml_advisory' in res and res['ml_advisory']['project_effort_cocomo'] is not None"
+          python -c "import json; json.load(open('../ml/datasets/manifest.json')); json.load(open('../ml/datasets/RIGHTS_MANIFEST.json')); json.load(open('../ml/artifacts/registry.json')); json.load(open('../docs/sbom.json'))"
 
   frontend:
     name: Frontend Lint, Typecheck, Vitest & Build
@@ -90,10 +91,14 @@ jobs:
           SECRET_KEY: ci-deterministic-secret-key-at-least-32-chars
           SKIP_STARTUP_NETWORK: "true"
         run: alembic upgrade head
-      - name: Run PostgreSQL operational verification
+      - name: Create isolated restore database & run PostgreSQL verification
         env:
           DATABASE_URL: postgresql://impact_user:impact_ci_password@localhost:5432/impact_grid_ci
-        run: python scripts/verify_postgres.py
+          RESTORE_DATABASE_URL: postgresql://impact_user:impact_ci_password@localhost:5432/impact_grid_restore_ci
+          PGPASSWORD: impact_ci_password
+        run: |
+          psql -h localhost -U impact_user -d impact_grid_ci -c "CREATE DATABASE impact_grid_restore_ci;"
+          python scripts/verify_postgres.py
 
   e2e:
     name: Playwright End-to-End (Desktop & Mobile)

@@ -1,0 +1,21 @@
+{
+  "dataset": "impact_grid_cochange_observed",
+  "license": "MIT (Impact Grid project-owned git history)",
+  "pinned_head_sha": "770fe3315904cb873c87f0e9b7fd0e25c6287aad",
+  "total_commits_scanned": 39,
+  "filtered_commits_2_to_80_files": 28,
+  "train_commits": 19,
+  "test_commits": 9,
+  "evaluated_queries": 9,
+  "sha256": "aa5e75cb892fc0348ae7a18aa77ce59dfec66dfdb0df527890e42245df6d0e75",
+  "chronological_test_metrics": {
+    "cochange_frequency_recall_at_5": 0.0,
+    "cochange_frequency_mrr_at_5": 0.0,
+    "popularity_baseline_recall_at_5": 0.1111,
+    "popularity_baseline_mrr_at_5": 0.0556
+  },
+  "limitations": [
+    "Small single-repository sample (28 commits); statistical power is limited.",
+    "Static file-level co-change does not imply causal runtime dependency."
+  ]
+}

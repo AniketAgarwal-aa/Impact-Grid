@@ -4,7 +4,7 @@
  */
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api } from "@/services/api";
+import { api, refreshAccessToken, setAccessToken } from "@/services/api";
 
 export type UserRole = "admin" | "project_manager" | "client";
 
@@ -62,10 +62,9 @@ export const useAuthStore = create<AuthState>()(
       canApprove: () =>
         ["admin", "project_manager"].includes(get().user?.role || ""),
 
-      setToken: (token, refreshToken, user) => {
-        localStorage.setItem("access_token", token);
-        localStorage.setItem("refresh_token", refreshToken);
-        set({ token, refreshToken, user, isAuthenticated: true, error: null });
+      setToken: (token, _refreshToken, user) => {
+        setAccessToken(token);
+        set({ token, refreshToken: null, user, isAuthenticated: true, error: null });
       },
 
       login: async (email, password, rememberMe = false) => {
@@ -101,8 +100,7 @@ export const useAuthStore = create<AuthState>()(
         } catch {
           // Best-effort server logout; clear local session regardless
         }
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
+        setAccessToken(null);
         set({
           user: null,
           token: null,
@@ -119,12 +117,14 @@ export const useAuthStore = create<AuthState>()(
       },
 
       refreshAuth: async () => {
-        const rt = get().refreshToken;
-        if (!rt) return;
+        const nextAccess = await refreshAccessToken();
+        if (!nextAccess) {
+          get().logout();
+          return;
+        }
         try {
-          const data = await api.refreshToken(rt);
           const me = await api.getMe();
-          get().setToken(data.access_token, data.refresh_token, me);
+          get().setToken(nextAccess, "", me);
         } catch {
           get().logout();
         }
@@ -135,8 +135,6 @@ export const useAuthStore = create<AuthState>()(
     {
       name: "impactsensei-auth-v5",
       partialize: (state) => ({
-        token: state.token,
-        refreshToken: state.refreshToken,
         user: state.user,
         isAuthenticated: state.isAuthenticated,
       }),

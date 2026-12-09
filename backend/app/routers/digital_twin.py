@@ -2,6 +2,7 @@
 Project Digital Twin, Time Machine, Requirement Quality & Safe Import Router (v6.0)
 """
 
+import base64
 import csv
 import hashlib
 import io
@@ -9,6 +10,7 @@ import json
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from openpyxl import load_workbook
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -124,10 +126,11 @@ class RequirementImportItem(BaseModel):
 
 
 class RequirementImportRequest(BaseModel):
-    format: str = "json"  # json | csv
+    format: str = "json"  # json | csv | xlsx
     dry_run: bool = True
     items: list[RequirementImportItem] = []
     csv_text: str = ""
+    xlsx_base64: str = ""
 
 
 @router.post("/projects/{project_id}/snapshots")
@@ -326,6 +329,46 @@ async def import_project_requirements(
                     priority=(row.get("priority") or "medium").strip().lower(),
                 )
             )
+    elif data.format == "xlsx":
+        if not data.xlsx_base64:
+            raise HTTPException(400, "xlsx_base64 is required for XLSX import")
+        try:
+            raw_bytes = base64.b64decode(data.xlsx_base64, validate=True)
+        except Exception as exc:
+            raise HTTPException(400, "Invalid base64 XLSX payload") from exc
+        if len(raw_bytes) > 512_000:
+            raise HTTPException(400, "XLSX import payload exceeds 512 KB limit")
+        try:
+            wb = load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+            ws = wb.active
+            rows_iter = ws.iter_rows(values_only=True)
+            header = [str(c or "").strip().lower() for c in next(rows_iter, [])]
+            if "title" not in header:
+                raise HTTPException(400, "XLSX must include a 'title' column header")
+            idx_title = header.index("title")
+            idx_desc = header.index("description") if "description" in header else None
+            idx_comp = header.index("complexity") if "complexity" in header else None
+            idx_prio = header.index("priority") if "priority" in header else None
+            for count, row in enumerate(rows_iter):
+                if count >= 500:
+                    break
+                if idx_title >= len(row) or not row[idx_title]:
+                    continue
+                title = str(row[idx_title]).strip()
+                if not title:
+                    continue
+                parsed_items.append(
+                    RequirementImportItem(
+                        title=title[:200],
+                        description=str(row[idx_desc] or "").strip() if idx_desc is not None and idx_desc < len(row) else "",
+                        complexity=str(row[idx_comp] or "medium").strip().lower() if idx_comp is not None and idx_comp < len(row) else "medium",
+                        priority=str(row[idx_prio] or "medium").strip().lower() if idx_prio is not None and idx_prio < len(row) else "medium",
+                    )
+                )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(400, f"Failed to parse XLSX workbook: {exc}") from exc
     else:
         parsed_items = data.items[:200]
 
@@ -368,7 +411,7 @@ async def import_project_requirements(
         db.flush()
         created_ids.append(req.id)
     db.commit()
-    log_audit(db, current_user.id, "IMPORT", "requirement", project_id, new_val={"created": len(created_ids)})
+    log_audit(db, current_user.id, "IMPORT", "requirement", project_id, new_values={"created": len(created_ids)})
     return {
         "dry_run": False,
         "created_count": len(created_ids),

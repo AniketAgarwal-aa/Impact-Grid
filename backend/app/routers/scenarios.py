@@ -1,9 +1,12 @@
 """Scenarios router (v6.0) — Tenant-isolated scenario CRUD, comparison & Monte Carlo simulation."""
 
+import csv
+import io
 import json
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -18,6 +21,7 @@ from ..services.authz import (
     assert_scenario_access,
     get_accessible_project_ids,
 )
+from ..services.exports import _csv_safe
 from ..utils.audit import log_audit
 
 router = APIRouter(prefix="/api/scenarios", tags=["Scenarios"])
@@ -76,6 +80,41 @@ async def list_scenarios(
             q = q.filter(Scenario.created_by == current_user.id)
 
     return [_serialize(s, db) for s in q.order_by(Scenario.created_at.desc()).all()]
+
+
+@router.get("/export")
+async def export_scenarios(
+    format: str = "csv",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = await list_scenarios(current_user=current_user, db=db)
+    if format.lower() == "json":
+        return {"count": len(rows), "scenarios": rows}
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["ID", "Name", "Project", "Baseline", "Change Size", "Cost Increase", "Time Increase (Days)", "Risk Score", "Risk Level", "Currency"])
+    for r in rows:
+        summary = r.get("analysis_summary") or {}
+        writer.writerow([
+            r["id"],
+            _csv_safe(r.get("name")),
+            _csv_safe(r.get("project_name") or ""),
+            "Yes" if r.get("is_baseline") else "No",
+            _csv_safe(summary.get("change_size") or ""),
+            summary.get("cost_increase", 0),
+            summary.get("time_increase", 0),
+            summary.get("risk_score", 0),
+            _csv_safe(summary.get("risk_level") or ""),
+            _csv_safe(summary.get("currency") or "INR"),
+        ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=impact_grid_scenarios.csv"},
+    )
 
 
 @router.post("")

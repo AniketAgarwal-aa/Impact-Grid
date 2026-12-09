@@ -29,29 +29,38 @@ function buildQuery(params?: QueryParams): string {
   return s ? `?${s}` : "";
 }
 
+let inMemoryAccessToken: string | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
-async function refreshAccessToken(): Promise<string | null> {
+export function getAccessToken(): string | null {
+  return inMemoryAccessToken;
+}
+
+export function setAccessToken(token: string | null): void {
+  inMemoryAccessToken = token;
+}
+
+export async function refreshAccessToken(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
-  const rt = localStorage.getItem("refresh_token");
-  if (!rt) return null;
 
   refreshPromise = (async () => {
     try {
       const refreshResp = await fetch(`${BASE_URL}/auth/refresh`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: rt }),
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify({}),
       });
       if (!refreshResp.ok) {
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
+        inMemoryAccessToken = null;
         return null;
       }
       const data = await refreshResp.json();
-      localStorage.setItem("access_token", data.access_token);
-      localStorage.setItem("refresh_token", data.refresh_token);
-      return data.access_token as string;
+      inMemoryAccessToken = data.access_token as string;
+      return inMemoryAccessToken;
     } catch {
       return null;
     } finally {
@@ -62,25 +71,48 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
+function hasAuthHint(): boolean {
+  try {
+    const raw = localStorage.getItem("impactsensei-auth-v5");
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Boolean(parsed?.state?.isAuthenticated);
+  } catch {
+    return false;
+  }
+}
+
 async function request<T>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const token = localStorage.getItem("access_token");
+  if (!inMemoryAccessToken && !endpoint.startsWith("/auth/") && hasAuthHint()) {
+    await refreshAccessToken();
+  }
+  const token = inMemoryAccessToken;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
     ...(options.headers as Record<string, string>),
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  let resp = await fetch(`${BASE_URL}${endpoint}`, { ...options, headers });
+  let resp = await fetch(`${BASE_URL}${endpoint}`, {
+    ...options,
+    credentials: "include",
+    headers,
+  });
 
   if (resp.status === 401 && !endpoint.startsWith("/auth/login") && !endpoint.startsWith("/auth/refresh")) {
     const newToken = await refreshAccessToken();
     if (newToken) {
       headers["Authorization"] = `Bearer ${newToken}`;
-      resp = await fetch(`${BASE_URL}${endpoint}`, { ...options, headers });
-    } else if (localStorage.getItem("access_token") === null && window.location.pathname !== "/login") {
+      resp = await fetch(`${BASE_URL}${endpoint}`, {
+        ...options,
+        credentials: "include",
+        headers,
+      });
+    } else if (inMemoryAccessToken === null && window.location.pathname !== "/login") {
       window.location.href = "/login";
       throw new APIError("Session expired", 401);
     }
@@ -108,10 +140,17 @@ async function request<T>(
 }
 
 async function downloadBinary(endpoint: string, filename: string): Promise<void> {
-  const token = localStorage.getItem("access_token");
-  const headers: Record<string, string> = {};
+  let token = inMemoryAccessToken;
+  const headers: Record<string, string> = { "X-Requested-With": "XMLHttpRequest" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const resp = await fetch(`${BASE_URL}${endpoint}`, { headers });
+  let resp = await fetch(`${BASE_URL}${endpoint}`, { credentials: "include", headers });
+  if (resp.status === 401) {
+    token = await refreshAccessToken();
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+      resp = await fetch(`${BASE_URL}${endpoint}`, { credentials: "include", headers });
+    }
+  }
   if (!resp.ok) {
     throw new APIError(`Download failed (${resp.status})`, resp.status);
   }
@@ -372,4 +411,18 @@ export const api = {
   removeIPWhitelist: (id: number) => del<JsonRecord>(`/admin/ip-whitelist/${id}`),
   getEncryptionStatus: () => get<JsonRecord>("/admin/encryption/status"),
   rotateEncryptionKey: () => post<JsonRecord>("/admin/encryption/rotate-key", {}),
+
+  // ── GITHUB REPO INTELLIGENCE & SCENARIO EXPORT ────────
+  registerGithubRepo: (data: { project_id: number; repo_full_name: string; default_branch?: string; token?: string }) =>
+    post<JsonRecord>("/repo-intel/github/register", data),
+  getGithubConnection: (projectId: number) =>
+    get<JsonRecord>(`/repo-intel/github/${projectId}/connection`),
+  getGithubBranches: (projectId: number) =>
+    get<JsonRecord>(`/repo-intel/github/${projectId}/branches`),
+  getGithubPulls: (projectId: number, state = "open") =>
+    get<JsonRecord>(`/repo-intel/github/${projectId}/pulls?state=${state}`),
+  analyzeGithubPr: (projectId: number, prNumber: number) =>
+    post<JsonRecord>(`/repo-intel/github/${projectId}/analyze-pr`, { pr_number: prNumber }),
+  exportScenariosCsv: () =>
+    downloadBinary("/scenarios/export?format=csv", "impact_grid_scenarios.csv"),
 };

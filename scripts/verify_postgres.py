@@ -194,13 +194,30 @@ def main() -> None:
 
     print("[PG] Concurrent CR approval idempotency, tenant isolation, and refresh rotation verified.")
 
-    # 6. pg_dump backup & restore verification
+    # 6. pg_dump backup & restore verification into an isolated second database
     with tempfile.NamedTemporaryFile(suffix=".sql", delete=False) as tf:
         dump_path = tf.name
     try:
-        subprocess.run(["pg_dump", pg_url, "-f", dump_path], check=True)
+        subprocess.run(["pg_dump", "--clean", "--if-exists", pg_url, "-f", dump_path], check=True)
         assert os.path.getsize(dump_path) > 1000
         print(f"[PG] pg_dump backup verified ({os.path.getsize(dump_path)} bytes).")
+
+        restore_url = os.environ.get("RESTORE_DATABASE_URL")
+        if restore_url:
+            subprocess.run(["psql", restore_url, "-v", "ON_ERROR_STOP=1", "-f", dump_path], check=True, stdout=subprocess.DEVNULL)
+            restored_engine = create_engine(restore_url, pool_pre_ping=True)
+            restored_insp = inspect(restored_engine)
+            restored_tables = set(restored_insp.get_table_names())
+            assert required.issubset(restored_tables), f"Missing tables after restore: {required - restored_tables}"
+            assert "alembic_version" in restored_tables, "Missing alembic_version after restore"
+            RestoredSession = sessionmaker(autocommit=False, autoflush=False, bind=restored_engine)
+            with RestoredSession() as rdb:
+                r_proj = rdb.query(Project).filter(Project.id == proj_id).first()
+                assert r_proj is not None, "Restored project missing"
+                assert Decimal(str(r_proj.budget)) == Decimal("133457.03"), f"Restored decimal mismatch: {r_proj.budget}"
+                r_rev = rdb.execute(text("SELECT version_num FROM alembic_version")).scalar()
+                assert r_rev, "Missing alembic revision in restored DB"
+            print(f"[PG] Actual pg_dump -> psql restore verified ({len(restored_tables)} tables, rev={r_rev}, Decimal=133457.03).")
     finally:
         if os.path.exists(dump_path):
             os.remove(dump_path)

@@ -43,6 +43,13 @@ test.describe("Impact Grid v6.0 End-to-End Verification", () => {
 
     await page.getByRole("button", { name: /Repo Intelligence/i }).click({ force: true });
     await expect(page.getByText(/Files Scanned|No repository snapshot/i)).toBeVisible();
+    await expect(page.getByText(/GitHub Repository & Pull Request Intelligence/i)).toBeVisible();
+
+    await page.getByRole("button", { name: /Digital Twin/i }).click({ force: true });
+    await expect(page.getByText(/Project Digital Twin|Snapshot/i).first()).toBeVisible();
+
+    await page.getByRole("button", { name: /Evidence Assistant/i }).click({ force: true });
+    await expect(page.getByRole("button", { name: /Ask/i }).first()).toBeVisible();
 
     await page.getByRole("button", { name: /Actual Outcomes/i }).click({ force: true });
     await expect(page.getByText(/Verified Samples/i)).toBeVisible();
@@ -86,6 +93,7 @@ test.describe("Impact Grid v6.0 End-to-End Verification", () => {
     for (const route of ["/admin/users", "/admin/companies", "/admin/audit-logs", "/admin/settings", "/admin/security"]) {
       await page.goto(route);
       await expect(page).toHaveURL(new RegExp(route.replace("/", "\\/")));
+      await page.waitForLoadState("networkidle");
     }
 
     expect(pageErrors).toEqual([]);

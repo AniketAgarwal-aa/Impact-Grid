@@ -8,7 +8,7 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -21,6 +21,7 @@ from ..auth import (
     hash_password,
     verify_password,
 )
+from ..core.config import get_settings
 from ..database import get_db
 from ..dependencies import get_current_user
 from ..models import TFASecret, User, UserSession
@@ -41,13 +42,48 @@ from ..utils.email import (
     send_verification_email,
     send_welcome_email,
 )
+from ..websocket_manager import manager
 from .tfa import verify_user_2fa_code
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
+REFRESH_COOKIE_NAME = "impact_grid_refresh"
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_WINDOW_SECONDS = 15 * 60
 _login_attempt_cache: dict[str, list[float]] = {}
+_MAX_LOGIN_CACHE_KEYS = 5000
+
+
+def _set_refresh_cookie(response: Response, refresh_token: str, expires_days: int) -> None:
+    cfg = get_settings()
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        httponly=True,
+        secure=cfg.is_production,
+        samesite="none" if cfg.is_production else "lax",
+        max_age=expires_days * 86400,
+        path="/api/auth",
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    cfg = get_settings()
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path="/api/auth",
+        secure=cfg.is_production,
+        samesite="none" if cfg.is_production else "lax",
+    )
+
+
+def _verify_cookie_csrf(request: Request) -> None:
+    cfg = get_settings()
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    if origin and origin not in cfg.cors_origins_list:
+        raise HTTPException(status_code=403, detail="Cross-origin refresh rejected")
+    if cfg.is_production and not request.headers.get("x-requested-with") and not origin:
+        raise HTTPException(status_code=403, detail="CSRF header or Origin required for cookie refresh")
 
 VERIFY_CODE_TTL_MINUTES = 15
 RESEND_MIN_SECONDS = 60
@@ -208,6 +244,10 @@ async def login(data: LoginRequest, request: Request, db: Session = Depends(get_
     email_norm = data.email.strip().lower()
     attempt_key = f"{client_ip}:{email_norm}"
     now = time.time()
+    if len(_login_attempt_cache) > _MAX_LOGIN_CACHE_KEYS:
+        stale = [k for k, v in _login_attempt_cache.items() if not v or (now - v[-1]) >= LOGIN_WINDOW_SECONDS][:1000]
+        for k in stale:
+            _login_attempt_cache.pop(k, None)
     recent_attempts = [
         ts for ts in _login_attempt_cache.get(attempt_key, []) if (now - ts) < LOGIN_WINDOW_SECONDS
     ]
@@ -306,7 +346,7 @@ async def login(data: LoginRequest, request: Request, db: Session = Depends(get_
 
     log_audit(db, user.id, "LOGIN", "user", user.id, ip_address=client_ip, company_id=user.company_id)
 
-    return JSONResponse(
+    resp = JSONResponse(
         content={
             "access_token": access_token,
             "refresh_token": refresh_token,
@@ -327,15 +367,27 @@ async def login(data: LoginRequest, request: Request, db: Session = Depends(get_
             },
         }
     )
+    _set_refresh_cookie(resp, refresh_token, refresh_days)
+    return resp
 
 
 @router.post("/refresh")
 async def refresh_token(
-    data: RefreshTokenRequest,
     request: Request,
+    data: RefreshTokenRequest | None = Body(default=None),
     db: Session = Depends(get_db),
 ):
-    payload = decode_token(data.refresh_token, expected_type="refresh")
+    raw_refresh = data.refresh_token if (data and data.refresh_token) else None
+    used_cookie = False
+    if not raw_refresh:
+        raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+        used_cookie = True
+    if not raw_refresh:
+        raise HTTPException(status_code=401, detail="Missing refresh token")
+    if used_cookie:
+        _verify_cookie_csrf(request)
+
+    payload = decode_token(raw_refresh, expected_type="refresh")
     if not payload:
         raise HTTPException(status_code=401, detail="Invalid refresh token")
     try:
@@ -353,7 +405,7 @@ async def refresh_token(
         db.query(UserSession)
         .filter(
             UserSession.user_id == user.id,
-            UserSession.token == data.refresh_token,
+            UserSession.token == raw_refresh,
         )
         .first()
     )
@@ -364,6 +416,7 @@ async def refresh_token(
         prefs.pop("active_jti", None)
         _save_prefs(user, prefs)
         db.commit()
+        await manager.disconnect_user(user.id, code=1008, reason="Session revoked due to refresh replay")
         log_audit(
             db,
             user.id,
@@ -373,12 +426,19 @@ async def refresh_token(
             ip_address=get_client_ip(request),
             details="Detected reuse of rotated/revoked refresh token; revoked all sessions",
         )
-        raise HTTPException(status_code=401, detail="Refresh token has been rotated or revoked")
+        err_resp = JSONResponse(
+            status_code=401,
+            content={"detail": "Refresh token has been rotated or revoked"},
+        )
+        _clear_refresh_cookie(err_resp)
+        return err_resp
 
     if session.expires_at and session.expires_at < datetime.utcnow():
         db.delete(session)
         db.commit()
-        raise HTTPException(status_code=401, detail="Refresh token expired")
+        err_resp = JSONResponse(status_code=401, content={"detail": "Refresh token expired"})
+        _clear_refresh_cookie(err_resp)
+        return err_resp
 
     token_data = {
         "sub": str(user.id),
@@ -397,11 +457,15 @@ async def refresh_token(
     user.last_login = datetime.utcnow()
     db.commit()
 
-    return {
-        "access_token": new_access,
-        "refresh_token": new_refresh,
-        "token_type": "bearer",
-    }
+    resp = JSONResponse(
+        content={
+            "access_token": new_access,
+            "refresh_token": new_refresh,
+            "token_type": "bearer",
+        }
+    )
+    _set_refresh_cookie(resp, new_refresh, 7)
+    return resp
 
 
 @router.post("/logout")
@@ -413,8 +477,11 @@ async def logout(
     prefs.pop("active_jti", None)
     _save_prefs(current_user, prefs)
     db.commit()
+    await manager.disconnect_user(current_user.id, code=1000, reason="Logged out")
     log_audit(db, current_user.id, "LOGOUT", "user", current_user.id)
-    return {"message": "Logged out successfully"}
+    resp = JSONResponse(content={"message": "Logged out successfully"})
+    _clear_refresh_cookie(resp)
+    return resp
 
 
 @router.post("/verify-email")
@@ -485,6 +552,7 @@ async def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_d
     prefs.pop("active_jti", None)
     _save_prefs(user, prefs)
     db.commit()
+    await manager.disconnect_user(user.id, code=1008, reason="Password reset")
     log_audit(db, user.id, "RESET_PASSWORD", "user", user.id)
     return {"message": "Password reset successfully."}
 
