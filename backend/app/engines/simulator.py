@@ -254,6 +254,7 @@ class ScenarioSimulator:
             max((int(r["time_impact"]["increase"]) for r in individual), default=0),
             int(round(naive_days * ratio)),
         )
+        savings_hours = round(max(0.0, naive_hours - dedup_hours), 2)
 
         return {
             "change_count": len(changes),
@@ -270,7 +271,9 @@ class ScenarioSimulator:
                 "cost_increase": dedup_cost,
                 "effort_increase_hours": dedup_hours,
                 "time_increase_days": dedup_days,
-                "deduplication_savings_hours": round(max(0.0, naive_hours - dedup_hours), 2),
+                "deduplication_savings_hours": savings_hours,
+                "shared_testing_setup_savings_hours": round(savings_hours * 0.65, 2),
+                "independent_implementation_hours": round(max(0.0, dedup_hours - savings_hours * 0.35), 2),
                 "risk_score": combined["risk_score"],
                 "risk_level": combined["risk_level"],
             },

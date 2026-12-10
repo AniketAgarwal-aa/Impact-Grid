@@ -103,17 +103,22 @@ Software change impact analysis requires answering four coupled questions before
 
 ---
 
-## 6.5 Multi-Repository Co-Change & Cold-Start Study
+## 6.5 Multi-Repository Co-Change & Cold-Start Study (With Metric Correction)
 
-An initial single-repository chronological study on `Impact-Grid` (`28` filtered commits, `19` train / `9` test) yielded `Recall@5 = 0.0` (`MRR@5 = 0.0`) vs popularity baseline `0.1111` due to 100% cold-start test files absent from the training window. To test whether temporal decay and structural module fallback resolve cold-start sparsity, we collected `197` filtered maintenance commits (`2–50` files) across three permissive open-source repositories (`Impact-Grid` MIT, `pallets/click` BSD-3-Clause, `fastapi/fastapi` MIT) using blobless git metadata (`ml/datasets/build_multi_repo_cochange.py`).
+> **Metric Correction Note**: An earlier draft of this section (`197` commits, `61` first-file queries) computed `1.0 if any(hits) else 0.0` and labeled it `Recall@5`; that formula is **Hit Rate@5**, not Recall@5 (`|top_K ∩ targets| / |targets|`). The historical first-file Hit Rate@5 numbers (`popularity: 0.4590`, `cochange_freq: 0.3607`, `temporal_cochange: 0.3934`, `hybrid_module_cochange: 0.4590`) are preserved for transparency. Below we report the corrected, commit-macro-averaged evaluation using `ml/metrics.py` across all eligible query files per commit (excluding merge commits, lockfiles, and >30-file bulk commits).
 
-Across `61` chronological held-out test queries (70/30 per-repo split):
-- **Popularity baseline**: `Recall@5 = 0.4590` (95% CI `[0.3357, 0.5902]`), `Precision@5 = 0.1443`, `MRR@5 = 0.3071`, `nDCG@5 = 0.2527`, `coverage = 1.000`.
-- **Raw co-change frequency**: `Recall@5 = 0.3607` (`[0.2459, 0.4754]`), `Precision@5 = 0.1082`, `MRR@5 = 0.2984`, `nDCG@5 = 0.2532`, `coverage = 0.6230`.
-- **Temporally weighted co-change (30-day decay)**: `Recall@5 = 0.3934` (`[0.2701, 0.5246]`), `Precision@5 = 0.1410`, `MRR@5 = 0.3082`, `nDCG@5 = 0.2840`, `coverage = 0.6230`.
-- **Hybrid temporal co-change + module directory fallback**: `Recall@5 = 0.4590` (`[0.3279, 0.5902]`), **`Precision@5 = 0.1541`**, **`MRR@5 = 0.3628`**, **`nDCG@5 = 0.3173`**, `coverage = 0.8689`.
+Across `388` filtered commits (`117` chronological held-out test commits, `target_candidate_coverage = 0.7174`) spanning four permissive repositories (`Impact-Grid` MIT, `pallets/click` BSD-3-Clause, `fastapi/fastapi` MIT, `encode/httpx` BSD-3-Clause):
 
-These results empirically support keeping structural AST/module analysis primary while combining temporally decayed co-change for ranking.
+| Method | Hit Rate@1 | Recall@1 | Hit Rate@5 (95% CI) | Recall@5 (95% CI) | Precision@5 | MRR@5 | nDCG@5 | Query Cov |
+|---|---:|---:|---|---|---:|---:|---:|---:|
+| `popularity` | 0.1364 | 0.0858 | **0.5398** [0.4556, 0.6238] | **0.2918** [0.2322, 0.3535] | **0.1425** | 0.2939 | 0.2463 | **1.0000** |
+| `cochange_freq` | 0.2429 | 0.1316 | 0.4554 [0.3746, 0.5277] | 0.2743 [0.2148, 0.3355] | 0.1383 | 0.3221 | 0.2635 | 0.7174 |
+| `temporal_cochange` | **0.2928** | **0.1552** | 0.4435 [0.3662, 0.5183] | 0.2625 [0.2056, 0.3239] | 0.1389 | **0.3421** | **0.2736** | 0.7174 |
+| `jaccard_cochange` | 0.2339 | 0.1261 | 0.3487 [0.2778, 0.4222] | 0.1908 [0.1370, 0.2498] | 0.0975 | 0.2755 | 0.2049 | 0.7174 |
+| `module_proximity` | 0.0498 | 0.0185 | 0.0887 [0.0569, 0.1233] | 0.0310 [0.0151, 0.0548] | 0.0269 | 0.0631 | 0.0415 | 0.4070 |
+| `hybrid_normalized_cochange` | 0.1761 | 0.1104 | 0.3606 [0.2972, 0.4243] | 0.2011 [0.1487, 0.2604] | 0.1027 | 0.2409 | 0.1987 | 0.8655 |
+
+**Key Findings**: `temporal_cochange` (30-day exponential decay) achieves the strongest top-1 ranking (`Hit Rate@1 = 0.2928`, `MRR@5 = 0.3421`, `nDCG@5 = 0.2736`), while `popularity` achieves the highest `@5` recall (`0.2918`) because `28.26%` of test files are cold-start files absent from the training window (`query_coverage = 0.7174` for co-change). Structural AST/dependency analysis therefore remains primary in production, with time-decayed co-change as an auxiliary ranking signal.
 
 ---
 

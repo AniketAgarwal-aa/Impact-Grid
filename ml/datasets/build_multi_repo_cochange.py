@@ -1,8 +1,13 @@
 """
 Multi-Repository Co-Change & Test-Impact Benchmark + Evaluation (v6.0.0)
-Uses blobless shallow git metadata (--filter=blob:none --no-checkout) from
-legally permissive MIT/BSD repositories (no third-party source redistribution).
-Compares Popularity, Raw Co-Change, Temporally-Weighted Co-Change, and Hybrid Module+Co-Change.
+Uses blobless shallow git metadata (--filter=blob:none --no-checkout --no-merges)
+from legally permissive MIT/BSD repositories (zero third-party source redistribution).
+
+Fixes the prior Hit-Rate-vs-Recall metric bug by using ml/metrics.py,
+evaluates all files per test commit (commit-macro-averaged to avoid first-file &
+large-commit bias), excludes lockfiles/generated files, and compares:
+Popularity, Raw Co-Change, Jaccard Co-Change, Temporal Co-Change,
+Module Proximity (ablation), and Hybrid Normalized Co-Change + Module Fallback.
 """
 
 import csv
@@ -11,25 +16,40 @@ import json
 import math
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "ml"))
+from metrics import evaluate_ranking  # noqa: E402
+
 OUT_CSV = ROOT / "ml" / "datasets" / "processed" / "multi_repo_cochange_observed.csv"
 OUT_REPORT = ROOT / "ml" / "cochange_multi_repo_report.json"
 
 REPOS = [
-    {"name": "Impact-Grid", "url": str(ROOT), "license": "MIT", "depth": 100},
-    {"name": "pallets/click", "url": "https://github.com/pallets/click.git", "license": "BSD-3-Clause", "depth": 200},
-    {"name": "fastapi/fastapi", "url": "https://github.com/fastapi/fastapi.git", "license": "MIT", "depth": 200},
+    {"name": "Impact-Grid", "url": str(ROOT), "license": "MIT", "depth": 120},
+    {"name": "pallets/click", "url": "https://github.com/pallets/click.git", "license": "BSD-3-Clause", "depth": 250},
+    {"name": "fastapi/fastapi", "url": "https://github.com/fastapi/fastapi.git", "license": "MIT", "depth": 250},
+    {"name": "encode/httpx", "url": "https://github.com/encode/httpx.git", "license": "BSD-3-Clause", "depth": 250},
 ]
+
+_IGNORED_FILENAMES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock"}
+_IGNORED_PREFIXES = ("ml/datasets/processed/", "dist/", "node_modules/")
 
 
 def _is_test_file(path: str) -> bool:
     p = path.lower()
     return "/test" in p or "tests/" in p or p.startswith("e2e/") or ".test." in p or "test_" in Path(p).name
+
+
+def _is_ignored(path: str) -> bool:
+    name = Path(path).name
+    if name in _IGNORED_FILENAMES or path.endswith(".min.js"):
+        return True
+    return any(path.startswith(pref) for pref in _IGNORED_PREFIXES)
 
 
 def _module_dir(path: str) -> str:
@@ -52,7 +72,7 @@ def _extract_repo_commits(repo_cfg: dict) -> tuple[list[dict], str]:
             )
         head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo_dir, text=True).strip()
         raw = subprocess.check_output(
-            ["git", "log", "--reverse", "--name-only", "--pretty=format:COMMIT:%H|%ct", f"-n{repo_cfg['depth']}"],
+            ["git", "log", "--no-merges", "--reverse", "--name-only", "--pretty=format:COMMIT:%H|%ct", f"-n{repo_cfg['depth']}"],
             cwd=repo_dir,
             text=True,
             errors="ignore",
@@ -61,7 +81,7 @@ def _extract_repo_commits(repo_cfg: dict) -> tuple[list[dict], str]:
         cur: dict | None = None
         for line in raw.splitlines():
             if line.startswith("COMMIT:"):
-                if cur and 2 <= len(cur["files"]) <= 50:
+                if cur and 2 <= len(cur["files"]) <= 30:
                     commits.append(cur)
                 parts = line[7:].split("|", 1)
                 cur = {
@@ -73,27 +93,13 @@ def _extract_repo_commits(repo_cfg: dict) -> tuple[list[dict], str]:
                 }
             elif line.strip() and cur is not None:
                 f = line.strip()
-                if not f.startswith("ml/datasets/processed/"):
+                if not _is_ignored(f):
                     cur["files"].append(f)
-        if cur and 2 <= len(cur["files"]) <= 50:
+        if cur and 2 <= len(cur["files"]) <= 30:
             commits.append(cur)
         return commits, head_sha
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
-
-
-def _eval_ranked_list(ranked: list[str], targets: set[str], k: int = 5) -> tuple[float, float, float, float]:
-    top = ranked[:k]
-    if not top:
-        return 0.0, 0.0, 0.0, 0.0
-    hits = [1.0 if c in targets else 0.0 for c in top]
-    recall = 1.0 if any(hits) else 0.0
-    precision = sum(hits) / k
-    mrr = next((1.0 / (i + 1) for i, h in enumerate(hits) if h > 0), 0.0)
-    dcg = sum(h / math.log2(i + 2) for i, h in enumerate(hits))
-    idcg = sum(1.0 / math.log2(i + 2) for i in range(min(k, len(targets))))
-    ndcg = (dcg / idcg) if idcg > 0 else 0.0
-    return recall, precision, mrr, ndcg
 
 
 def _bootstrap_ci(vals: list[float], seed: int = 42) -> list[float]:
@@ -143,12 +149,19 @@ def run() -> dict:
         writer.writerows(all_rows)
     sha256 = hashlib.sha256(OUT_CSV.read_bytes()).hexdigest()
 
-    # Evaluate per-repo chronologically (zero future leakage)
-    methods = ("popularity", "cochange_freq", "temporal_cochange", "hybrid_module_cochange")
-    agg: dict[str, dict[str, list[float]]] = {
-        m: {"recall": [], "precision": [], "mrr": [], "ndcg": [], "covered": []}
+    methods = (
+        "popularity",
+        "cochange_freq",
+        "jaccard_cochange",
+        "temporal_cochange",
+        "module_proximity",
+        "hybrid_normalized_cochange",
+    )
+    commit_scores: dict[str, dict[str, list[float]]] = {
+        m: {"hit_rate_5": [], "recall_5": [], "precision_5": [], "mrr_5": [], "ndcg_5": [], "hit_rate_1": [], "recall_1": [], "hit_rate_10": [], "recall_10": [], "query_cov": [], "target_cov": []}
         for m in methods
     }
+    per_repo_recall_5: dict[str, dict[str, list[float]]] = {m: {} for m in methods}
 
     for meta in repo_meta:
         rname = meta["repo"]
@@ -156,6 +169,9 @@ def run() -> dict:
         test_rows = [r for r in all_rows if r["repo"] == rname and r["split"] == "test"]
         if not train_rows or not test_rows:
             continue
+
+        for m in methods:
+            per_repo_recall_5[m][rname] = []
 
         max_train_ts = max(r["timestamp"] for r in train_rows)
         freq: dict[str, int] = {}
@@ -179,52 +195,93 @@ def run() -> dict:
                         co[a][b] = co[a].get(b, 0.0) + 1.0
                         co_temp[a][b] = co_temp[a].get(b, 0.0) + w
 
+        candidate_universe = set(freq.keys())
         pop_ranked = [k for k, _ in sorted(freq.items(), key=lambda x: x[1], reverse=True)]
 
         for r in test_rows:
             flist = json.loads(r["files_json"])
             if len(flist) < 2:
                 continue
-            seed = flist[0]
-            targets = set(flist[1:])
-
-            cands_pop = [c for c in pop_ranked if c != seed][:5]
-            cands_co = [k for k, _ in sorted(co.get(seed, {}).items(), key=lambda x: x[1], reverse=True)][:5]
-            cands_temp = [k for k, _ in sorted(co_temp.get(seed, {}).items(), key=lambda x: x[1], reverse=True)][:5]
-
-            # Hybrid: temporal co-change first, then same-module neighbors by frequency
-            hybrid = list(cands_temp)
-            if len(hybrid) < 5:
-                same_mod = sorted(mod_files.get(_module_dir(seed), {}).items(), key=lambda x: x[1], reverse=True)
-                for cand, _ in same_mod:
-                    if cand != seed and cand not in hybrid:
+            # Commit-level averaging across ALL files as queries (removes first-file bias)
+            per_commit: dict[str, dict[str, list[float]]] = {
+                m: {k: [] for k in commit_scores[m]} for m in methods
+            }
+            for seed in flist:
+                targets = set(flist) - {seed}
+                cands_pop = [c for c in pop_ranked if c != seed][:10]
+                cands_co = [k for k, _ in sorted(co.get(seed, {}).items(), key=lambda x: x[1], reverse=True)][:10]
+                # Jaccard normalized co-change
+                seed_f = freq.get(seed, 0)
+                jacc_scores = {
+                    b: cnt / max(1.0, seed_f + freq.get(b, 0) - cnt)
+                    for b, cnt in co.get(seed, {}).items()
+                }
+                cands_jacc = [k for k, _ in sorted(jacc_scores.items(), key=lambda x: x[1], reverse=True)][:10]
+                cands_temp = [k for k, _ in sorted(co_temp.get(seed, {}).items(), key=lambda x: x[1], reverse=True)][:10]
+                cands_mod = [
+                    k for k, _ in sorted(mod_files.get(_module_dir(seed), {}).items(), key=lambda x: x[1], reverse=True)
+                    if k != seed
+                ][:10]
+                # Hybrid: temporally decayed normalized co-change + module fallback
+                temp_norm = {
+                    b: w / max(1.0, math.sqrt(max(1, seed_f) * max(1, freq.get(b, 1))))
+                    for b, w in co_temp.get(seed, {}).items()
+                }
+                hybrid = [k for k, _ in sorted(temp_norm.items(), key=lambda x: x[1], reverse=True)][:10]
+                for cand in cands_mod:
+                    if cand not in hybrid:
                         hybrid.append(cand)
-                    if len(hybrid) >= 5:
+                    if len(hybrid) >= 10:
                         break
 
-            for m_name, ranked in (
-                ("popularity", cands_pop),
-                ("cochange_freq", cands_co),
-                ("temporal_cochange", cands_temp),
-                ("hybrid_module_cochange", hybrid),
-            ):
-                rec, prec, mrr, ndcg = _eval_ranked_list(ranked, targets, k=5)
-                agg[m_name]["recall"].append(rec)
-                agg[m_name]["precision"].append(prec)
-                agg[m_name]["mrr"].append(mrr)
-                agg[m_name]["ndcg"].append(ndcg)
-                agg[m_name]["covered"].append(1.0 if ranked else 0.0)
+                for m_name, ranked in (
+                    ("popularity", cands_pop),
+                    ("cochange_freq", cands_co),
+                    ("jaccard_cochange", cands_jacc),
+                    ("temporal_cochange", cands_temp),
+                    ("module_proximity", cands_mod),
+                    ("hybrid_normalized_cochange", hybrid),
+                ):
+                    e1 = evaluate_ranking(ranked, targets, k=1, candidate_universe=candidate_universe)
+                    e5 = evaluate_ranking(ranked, targets, k=5, candidate_universe=candidate_universe)
+                    e10 = evaluate_ranking(ranked, targets, k=10, candidate_universe=candidate_universe)
+                    per_commit[m_name]["hit_rate_1"].append(float(e1["hit_rate"]))
+                    per_commit[m_name]["recall_1"].append(float(e1["recall"]))
+                    per_commit[m_name]["hit_rate_5"].append(float(e5["hit_rate"]))
+                    per_commit[m_name]["recall_5"].append(float(e5["recall"]))
+                    per_commit[m_name]["precision_5"].append(float(e5["precision"]))
+                    per_commit[m_name]["mrr_5"].append(float(e5["mrr"]))
+                    per_commit[m_name]["ndcg_5"].append(float(e5["ndcg"]))
+                    per_commit[m_name]["hit_rate_10"].append(float(e10["hit_rate"]))
+                    per_commit[m_name]["recall_10"].append(float(e10["recall"]))
+                    per_commit[m_name]["query_cov"].append(float(e5["query_coverage"]))
+                    per_commit[m_name]["target_cov"].append(float(e5["target_candidate_coverage"] or 0.0))
+
+            for m_name in methods:
+                for metric_k, vals in per_commit[m_name].items():
+                    commit_scores[m_name][metric_k].append(float(np.mean(vals)))
+                per_repo_recall_5[m_name][rname].append(float(np.mean(per_commit[m_name]["recall_5"])))
 
     summary = {}
-    for m_name, d in agg.items():
+    for m_name in methods:
+        d = commit_scores[m_name]
+        repo_macro_r5 = float(np.mean([np.mean(v) for v in per_repo_recall_5[m_name].values() if v]))
         summary[m_name] = {
-            "queries": len(d["recall"]),
-            "recall_at_5": round(float(np.mean(d["recall"])), 4),
-            "recall_at_5_ci95": _bootstrap_ci(d["recall"]),
-            "precision_at_5": round(float(np.mean(d["precision"])), 4),
-            "mrr_at_5": round(float(np.mean(d["mrr"])), 4),
-            "ndcg_at_5": round(float(np.mean(d["ndcg"])), 4),
-            "candidate_coverage": round(float(np.mean(d["covered"])), 4),
+            "test_commits": len(d["recall_5"]),
+            "hit_rate_at_1": round(float(np.mean(d["hit_rate_1"])), 4),
+            "recall_at_1": round(float(np.mean(d["recall_1"])), 4),
+            "hit_rate_at_5": round(float(np.mean(d["hit_rate_5"])), 4),
+            "hit_rate_at_5_ci95": _bootstrap_ci(d["hit_rate_5"]),
+            "recall_at_5": round(float(np.mean(d["recall_5"])), 4),
+            "recall_at_5_ci95": _bootstrap_ci(d["recall_5"]),
+            "repo_macro_recall_at_5": round(repo_macro_r5, 4),
+            "precision_at_5": round(float(np.mean(d["precision_5"])), 4),
+            "mrr_at_5": round(float(np.mean(d["mrr_5"])), 4),
+            "ndcg_at_5": round(float(np.mean(d["ndcg_5"])), 4),
+            "hit_rate_at_10": round(float(np.mean(d["hit_rate_10"])), 4),
+            "recall_at_10": round(float(np.mean(d["recall_10"])), 4),
+            "query_coverage": round(float(np.mean(d["query_cov"])), 4),
+            "target_candidate_coverage": round(float(np.mean(d["target_cov"])), 4),
         }
 
     report = {
@@ -232,11 +289,15 @@ def run() -> dict:
         "total_filtered_commits": len(all_rows),
         "repositories": repo_meta,
         "sha256": sha256,
-        "chronological_results_at_5": summary,
-        "failure_analysis_of_initial_28_commit_study": [
-            "Initial 28-commit Impact-Grid study suffered severe cold-start: 100% of test commits touched newly introduced files absent from the 19-commit train window.",
-            "Adding module-directory fallback (hybrid_module_cochange) resolves cold-start candidate coverage gaps when file-pair history is empty.",
-        ],
+        "metric_correction_note": "Corrected prior bug where recall was computed as 1.0 if any(hits) else 0.0 (which is Hit Rate@K). Hit Rate@K and true Recall@K are now reported separately and averaged per commit across all eligible query files.",
+        "historical_buggy_report_preserved": {
+            "note": "Previously mislabeled Recall@5 (actually Hit Rate@5 on 61 first-file queries across 3 repos)",
+            "popularity_hit_rate_5": 0.459,
+            "cochange_freq_hit_rate_5": 0.3607,
+            "temporal_cochange_hit_rate_5": 0.3934,
+            "hybrid_module_cochange_hit_rate_5": 0.459,
+        },
+        "corrected_results": summary,
         "limitations": [
             "Metadata-only commit co-change does not distinguish causal runtime dependencies from incidental multi-file refactors.",
         ],

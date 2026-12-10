@@ -16,12 +16,13 @@
 - [x] Streaming CSV, XLSX, and PDF exports (`backend/app/services/exports.py`)
 - [x] ML Datasets & Evaluation (`effort_cocomo_nasa_v1`, `defect_risk_jm1_v1`, TF-IDF similarity, `/api/ml/*`, local HF/Kaggle bundles)
 - [x] Frontend ESLint (0 errors, 0 warnings), TypeScript `tsc --noEmit`, Vite build, `ProjectEngineeringInsights` UI
-- [x] Backend `ruff check` + `pytest` (32/32 passing, 0 warnings, 80% coverage) + Alembic clean & legacy upgrade verified
-- [x] Frontend Vitest unit/component tests (7/7 passing)
-- [x] CI/CD (`.github/workflows/ci.yml`), Dockerfiles, `docker-compose.yml`, `scripts/dev.sh` / `scripts/dev.ps1`, full `docs/` & `CHANGELOG.md`
+- [x] Backend `ruff check` + `pytest` (**66/66 passing**, **85.08% coverage**, `--cov-fail-under=85` enforced in CI) + Alembic clean & legacy upgrade verified
+- [x] Frontend Vitest unit/component tests (**15/15 passing** with `@vitest/coverage-v8`: `17.59%` stmts / `39.52%` branches; `Scenarios.tsx` `85.44%`)
+- [x] CI/CD (`.github/workflows/ci.yml`: `--cov-fail-under=85`, SHA-256 dataset & artifact checksum checks, `vitest --coverage`), Dockerfiles, `docker-compose.yml`, `scripts/dev.sh` / `scripts/dev.ps1`, full `docs/` & `CHANGELOG.md`
+- [x] Research metric correction (`ml/metrics.py`, `test_research_metrics.py`, 4-repo `388`-commit co-change dataset, `docs/RESEARCH_PAPER.md` §6.5) + Multi-Change UI (`src/pages/Scenarios.tsx`)
 
 ## Completed Gates
-- [x] Playwright E2E desktop + mobile verification (6/6 passed, including Interactive Dependency Graph & `/ml-research`)
-- [x] Isolated PostgreSQL 14 migration (`alembic upgrade head`) + `scripts/verify_postgres.py` (41 tables, FK, Decimal, concurrency, `pg_dump`)
-- [x] Fresh-checkout verification in `/tmp/impact-grid-fresh-check` (14/14 passed)
-- [x] Secret scan, `docs/RESEARCH_PAPER.md`, `FINAL_RELEASE_REPORT.md`, Hugging Face & Kaggle publication, GitHub push & CI
+- [x] Playwright E2E desktop + mobile verification (**10/10 passed** across 5 independent workflows on `desktop-chrome` + `mobile-chrome`)
+- [x] Isolated PostgreSQL 17 migration (`alembic upgrade head`) + `scripts/verify_postgres.py` (44 tables, FK, Decimal, concurrency, `pg_dump` -> `psql` restore)
+- [x] Fresh-checkout verification in `/tmp/impact-grid-fresh-audit`
+- [x] Secret scan, `docs/RESEARCH_PAPER.md`, `FINAL_RELEASE_REPORT.md`, `ml/datasets/manifest.json` SHA-256 verification, GitHub push & CI

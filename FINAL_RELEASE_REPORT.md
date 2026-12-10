@@ -19,17 +19,19 @@
    - Enhanced `backend/app/engines/github_intel.py` with paginated PR file retrieval (up to 300 files), added/modified/removed/renamed/binary classification, `previous_filename` co-change lookup, multi-language symbol extraction, and sanitized error messages.
    - Added `ScenarioSimulator.simulate_multiple` (`POST /api/scenarios/simulate-multi`) for simultaneous CR impact with shared-module deduplication.
    - Added typed Python SDK (`scripts/impact_grid_sdk.py`).
-4. **Multi-Repository Co-Change Research & Rights Sync**:
-   - Built `ml/datasets/build_multi_repo_cochange.py` (`197` commits across `Impact-Grid` MIT, `pallets/click` BSD-3-Clause, `fastapi/fastapi` MIT; `61` chronological queries). `hybrid_module_cochange` achieved `Recall@5 = 0.4590` (`95% CI [0.3279, 0.5902]`), `MRR@5 = 0.3628`, `nDCG@5 = 0.3173` vs popularity `MRR@5 = 0.3071` and raw co-change `Recall@5 = 0.3607`.
-   - Updated `ml/hf_kaggle/kaggle/dataset-metadata.json` (`id: aniketagarwal10aa/impact-grid-se-benchmarks`, `license: other`) and `docs/RESEARCH_PAPER.md` (§6.5).
+4. **Multi-Repository Co-Change Research & Metric Correction**:
+   - Created `ml/metrics.py` (`dedup_ranked`, `evaluate_ranking`) separating `HitRate@K`, `Recall@K`, `Precision@K`, `MRR@K`, `nDCG@K`, `QueryCoverage`, and `TargetCandidateCoverage` (verified by `backend/tests/test_research_metrics.py`, 5 passed).
+   - Expanded `ml/datasets/build_multi_repo_cochange.py` to 4 permissive repositories (`Impact-Grid` MIT, `pallets/click` BSD-3-Clause, `fastapi/fastapi` MIT, `encode/httpx` BSD-3-Clause; `388` filtered `--no-merges` commits, `117` test commits, `target_candidate_coverage = 0.7174`, `sha256: 83994316267c0d11b5db179c519fce179aeb80cc2af0fce9612a4f612bd6e321`). `temporal_cochange` achieved `HitRate@5 = 0.4435`, `Recall@5 = 0.2625`, `MRR@5 = 0.3421`, `nDCG@5 = 0.2736` vs `popularity` `HitRate@5 = 0.5398`, `Recall@5 = 0.2918`, `MRR@5 = 0.2939`.
+   - Fixed `backend/app/routers/assistant.py` `ImpactAnalysis.cost_breakdown` `AttributeError` uncovered by integration testing, and wired the Multi-Change Simultaneous Impact UI in `src/pages/Scenarios.tsx` + `src/services/api.ts`.
+   - Updated `ml/hf_kaggle/kaggle/dataset-metadata.json` (`id: aniketagarwal10aa/impact-grid-se-benchmarks`, `license: other`), `ml/datasets/manifest.json`, and `docs/RESEARCH_PAPER.md` (§6.5).
 
 ## 2. Observed Verification Results
 
 | Gate | Command | Observed Result |
 | :--- | :--- | :--- |
-| Backend Lint & Tests | `ruff check app tests` + `pytest --cov=app --cov-report=term-missing -q` | `All checks passed!`, **`48 passed`**, **`81%` total coverage** |
+| Backend Lint & Tests | `ruff check app tests` + `pytest --cov=app --cov-report=term-missing --cov-fail-under=85 -q` | `All checks passed!`, **`66 passed`**, **`85.08%` total coverage** (`--cov-fail-under=85` enforced in `.github/workflows/ci.yml`) |
 | Alembic Migrations | `alembic upgrade head` | Passed (`7d9fccdc88d2 -> b8f4a2c1e901 -> c9d1e3f5a702 -> d1e2f3a4b5c6`) |
-| Frontend Lint, Types, Tests & Build | `npm run lint && npm run typecheck && npm test && npm run build` | `0 errors, 0 warnings`, **`12 passed`** (Vitest), built in `19.06s` |
-| Playwright E2E | `npx playwright test --workers=1 --project=desktop-chrome --project=mobile-chrome` | `6 passed (2.0m)`, zero 401s, zero console/page errors |
+| Frontend Lint, Types, Tests & Build | `npm run lint && npm run typecheck && npx vitest run --coverage && npm run build` | `0 errors, 0 warnings`, **`15 passed`** (Vitest: `17.59%` stmts / `39.52%` branches; `Scenarios.tsx` `85.44%`), built in `8.52s` |
+| Playwright E2E | `npx playwright test --workers=1 --project=desktop-chrome --project=mobile-chrome` | **`10 passed (36.2s)`** (5 workflows × 2 viewports), zero console/page errors |
 | Cold / Warm Benchmarks (Mac ARM64) | 15-run p50/p95 | `impact_v6` p50 `0.46 ms` / p95 `0.53 ms`; `monte_carlo_1000` p50 `5.64 ms` / p95 `6.74 ms`; `ml_hybrid` cold `316.95 ms` / warm p50 `7.18 ms` / p95 `7.40 ms`; peak RSS `150.2 MB` |
 | Dependency Audits | OSV.dev (PyPI) & `npm audit --omit=dev` | PyPI: **0** hits; npm prod: **0 critical, 0 high, 3 moderate** |

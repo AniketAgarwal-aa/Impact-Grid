@@ -425,4 +425,9 @@ export const api = {
     post<JsonRecord>(`/repo-intel/github/${projectId}/analyze-pr`, { pr_number: prNumber }),
   exportScenariosCsv: () =>
     downloadBinary("/scenarios/export?format=csv", "impact_grid_scenarios.csv"),
+  simulateMultiple: (projectId: number, changeRequestIds: number[]) =>
+    post<JsonRecord>("/scenarios/simulate-multi", {
+      project_id: projectId,
+      change_request_ids: changeRequestIds,
+    }),
 };

@@ -1,87 +1,189 @@
 {
   "dataset": "multi_repo_cochange_observed",
-  "total_filtered_commits": 197,
+  "total_filtered_commits": 384,
   "repositories": [
     {
       "repo": "Impact-Grid",
       "license": "MIT",
-      "pinned_head_sha": "c59e358b7512cd7f604d60ff100547f003e2eb0d",
-      "filtered_commits": 29,
-      "train_commits": 20,
+      "pinned_head_sha": "9823fb01ad87fe05d3bfd4ed2906eeadfabe2b31",
+      "filtered_commits": 28,
+      "train_commits": 19,
       "test_commits": 9
     },
     {
       "repo": "pallets/click",
       "license": "BSD-3-Clause",
-      "pinned_head_sha": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0",
-      "filtered_commits": 84,
-      "train_commits": 58,
-      "test_commits": 26
+      "pinned_head_sha": "656c391b60c93f2cb052967f7e9c66a8d678900d",
+      "filtered_commits": 155,
+      "train_commits": 108,
+      "test_commits": 47
     },
     {
       "repo": "fastapi/fastapi",
       "license": "MIT",
       "pinned_head_sha": "91a970723a78d4d7fc0ec91f67a143c5eb61a616",
-      "filtered_commits": 84,
-      "train_commits": 58,
-      "test_commits": 26
+      "filtered_commits": 96,
+      "train_commits": 67,
+      "test_commits": 29
+    },
+    {
+      "repo": "encode/httpx",
+      "license": "BSD-3-Clause",
+      "pinned_head_sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "filtered_commits": 105,
+      "train_commits": 73,
+      "test_commits": 32
     }
   ],
-  "sha256": "9d827b94aa17140174b7e0c7138d67e8e30ba40e66074faa16b8f04a4ecc28c0",
-  "chronological_results_at_5": {
+  "sha256": "83994316267c0d11b5db179c519fce179aeb80cc2af0fce9612a4f612bd6e321",
+  "metric_correction_note": "Corrected prior bug where recall was computed as 1.0 if any(hits) else 0.0 (which is Hit Rate@K). Hit Rate@K and true Recall@K are now reported separately and averaged per commit across all eligible query files.",
+  "historical_buggy_report_preserved": {
+    "note": "Previously mislabeled Recall@5 (actually Hit Rate@5 on 61 first-file queries across 3 repos)",
+    "popularity_hit_rate_5": 0.459,
+    "cochange_freq_hit_rate_5": 0.3607,
+    "temporal_cochange_hit_rate_5": 0.3934,
+    "hybrid_module_cochange_hit_rate_5": 0.459
+  },
+  "corrected_results": {
     "popularity": {
-      "queries": 61,
-      "recall_at_5": 0.459,
-      "recall_at_5_ci95": [
-        0.3357,
-        0.5902
+      "test_commits": 117,
+      "hit_rate_at_1": 0.1364,
+      "recall_at_1": 0.0858,
+      "hit_rate_at_5": 0.5398,
+      "hit_rate_at_5_ci95": [
+        0.4556,
+        0.6238
       ],
-      "precision_at_5": 0.1443,
-      "mrr_at_5": 0.3071,
-      "ndcg_at_5": 0.2527,
-      "candidate_coverage": 1.0
+      "recall_at_5": 0.2918,
+      "recall_at_5_ci95": [
+        0.2322,
+        0.3535
+      ],
+      "repo_macro_recall_at_5": 0.2301,
+      "precision_at_5": 0.1425,
+      "mrr_at_5": 0.2939,
+      "ndcg_at_5": 0.2463,
+      "hit_rate_at_10": 0.6175,
+      "recall_at_10": 0.3876,
+      "query_coverage": 1.0,
+      "target_candidate_coverage": 0.7174
     },
     "cochange_freq": {
-      "queries": 61,
-      "recall_at_5": 0.3607,
-      "recall_at_5_ci95": [
-        0.2459,
-        0.4754
+      "test_commits": 117,
+      "hit_rate_at_1": 0.2429,
+      "recall_at_1": 0.1316,
+      "hit_rate_at_5": 0.4554,
+      "hit_rate_at_5_ci95": [
+        0.3746,
+        0.5277
       ],
-      "precision_at_5": 0.1082,
-      "mrr_at_5": 0.2984,
-      "ndcg_at_5": 0.2532,
-      "candidate_coverage": 0.623
+      "recall_at_5": 0.2743,
+      "recall_at_5_ci95": [
+        0.2148,
+        0.3355
+      ],
+      "repo_macro_recall_at_5": 0.2268,
+      "precision_at_5": 0.1383,
+      "mrr_at_5": 0.3221,
+      "ndcg_at_5": 0.2635,
+      "hit_rate_at_10": 0.5154,
+      "recall_at_10": 0.3337,
+      "query_coverage": 0.7174,
+      "target_candidate_coverage": 0.7174
+    },
+    "jaccard_cochange": {
+      "test_commits": 117,
+      "hit_rate_at_1": 0.2339,
+      "recall_at_1": 0.1261,
+      "hit_rate_at_5": 0.3487,
+      "hit_rate_at_5_ci95": [
+        0.2778,
+        0.4222
+      ],
+      "recall_at_5": 0.1908,
+      "recall_at_5_ci95": [
+        0.137,
+        0.2498
+      ],
+      "repo_macro_recall_at_5": 0.1642,
+      "precision_at_5": 0.0975,
+      "mrr_at_5": 0.2755,
+      "ndcg_at_5": 0.2049,
+      "hit_rate_at_10": 0.4692,
+      "recall_at_10": 0.2965,
+      "query_coverage": 0.7174,
+      "target_candidate_coverage": 0.7174
     },
     "temporal_cochange": {
-      "queries": 61,
-      "recall_at_5": 0.3934,
-      "recall_at_5_ci95": [
-        0.2701,
-        0.5246
+      "test_commits": 117,
+      "hit_rate_at_1": 0.2928,
+      "recall_at_1": 0.1552,
+      "hit_rate_at_5": 0.4435,
+      "hit_rate_at_5_ci95": [
+        0.3662,
+        0.5183
       ],
-      "precision_at_5": 0.141,
-      "mrr_at_5": 0.3082,
-      "ndcg_at_5": 0.284,
-      "candidate_coverage": 0.623
+      "recall_at_5": 0.2625,
+      "recall_at_5_ci95": [
+        0.2056,
+        0.3239
+      ],
+      "repo_macro_recall_at_5": 0.2125,
+      "precision_at_5": 0.1389,
+      "mrr_at_5": 0.3421,
+      "ndcg_at_5": 0.2736,
+      "hit_rate_at_10": 0.4918,
+      "recall_at_10": 0.3219,
+      "query_coverage": 0.7174,
+      "target_candidate_coverage": 0.7174
     },
-    "hybrid_module_cochange": {
-      "queries": 61,
-      "recall_at_5": 0.459,
-      "recall_at_5_ci95": [
-        0.3279,
-        0.5902
+    "module_proximity": {
+      "test_commits": 117,
+      "hit_rate_at_1": 0.0498,
+      "recall_at_1": 0.0185,
+      "hit_rate_at_5": 0.0887,
+      "hit_rate_at_5_ci95": [
+        0.0569,
+        0.1233
       ],
-      "precision_at_5": 0.1541,
-      "mrr_at_5": 0.3628,
-      "ndcg_at_5": 0.3173,
-      "candidate_coverage": 0.8689
+      "recall_at_5": 0.031,
+      "recall_at_5_ci95": [
+        0.0151,
+        0.0548
+      ],
+      "repo_macro_recall_at_5": 0.0289,
+      "precision_at_5": 0.0269,
+      "mrr_at_5": 0.0631,
+      "ndcg_at_5": 0.0415,
+      "hit_rate_at_10": 0.1068,
+      "recall_at_10": 0.0416,
+      "query_coverage": 0.407,
+      "target_candidate_coverage": 0.7174
+    },
+    "hybrid_normalized_cochange": {
+      "test_commits": 117,
+      "hit_rate_at_1": 0.1761,
+      "recall_at_1": 0.1104,
+      "hit_rate_at_5": 0.3606,
+      "hit_rate_at_5_ci95": [
+        0.2972,
+        0.4243
+      ],
+      "recall_at_5": 0.2011,
+      "recall_at_5_ci95": [
+        0.1487,
+        0.2604
+      ],
+      "repo_macro_recall_at_5": 0.1706,
+      "precision_at_5": 0.1027,
+      "mrr_at_5": 0.2409,
+      "ndcg_at_5": 0.1987,
+      "hit_rate_at_10": 0.4448,
+      "recall_at_10": 0.2696,
+      "query_coverage": 0.8655,
+      "target_candidate_coverage": 0.7174
     }
   },
-  "failure_analysis_of_initial_28_commit_study": [
-    "Initial 28-commit Impact-Grid study suffered severe cold-start: 100% of test commits touched newly introduced files absent from the 19-commit train window.",
-    "Adding module-directory fallback (hybrid_module_cochange) resolves cold-start candidate coverage gaps when file-pair history is empty."
-  ],
   "limitations": [
     "Metadata-only commit co-change does not distinguish causal runtime dependencies from incidental multi-file refactors."
   ]

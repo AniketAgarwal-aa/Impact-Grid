@@ -3,8 +3,6 @@ Evidence-Backed Local-First Engineering Intelligence Assistant (v6.0)
 Read-only, tenant-isolated, zero external LLM dependency, explicit citations.
 """
 
-import json
-
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -86,15 +84,19 @@ async def query_assistant(
                 f"cost increase, +{analysis.time_increase or 0} calendar days, and {analysis.risk_level} risk (score {analysis.risk_score}/100) "
                 f"under engine v{analysis.calculation_version or '6.0'}."
             )
-            if analysis.cost_breakdown:
-                try:
-                    bd = json.loads(analysis.cost_breakdown)
-                    top = sorted(bd.items(), key=lambda x: x[1], reverse=True)[:2]
-                    answer_parts.append(
-                        "Primary cost drivers: " + ", ".join(f"{k} ({project.currency} {v:,.2f})" for k, v in top) + "."
-                    )
-                except (ValueError, TypeError):
-                    pass
+            bd = {
+                "labor": float(analysis.cost_labor or 0),
+                "infrastructure": float(analysis.cost_infrastructure or 0),
+                "third_party": float(analysis.cost_third_party or 0),
+                "contingency": float(analysis.cost_contingency or 0),
+                "training": float(analysis.cost_training or 0),
+                "documentation": float(analysis.cost_documentation or 0),
+            }
+            top = sorted(((k, v) for k, v in bd.items() if v > 0), key=lambda x: x[1], reverse=True)[:2]
+            if top:
+                answer_parts.append(
+                    "Primary cost drivers: " + ", ".join(f"{k} ({project.currency} {v:,.2f})" for k, v in top) + "."
+                )
             citations.append({
                 "type": "impact_analysis",
                 "id": analysis.id,

@@ -85,17 +85,18 @@
       "source_urls": [
         "https://github.com/AniketAgarwal-aa/Impact-Grid",
         "https://github.com/pallets/click",
-        "https://github.com/fastapi/fastapi"
+        "https://github.com/fastapi/fastapi",
+        "https://github.com/encode/httpx"
       ],
-      "original_authors": ["Impact Grid Project (MIT)", "Pallets (BSD-3-Clause)", "Sebastián Ramírez / FastAPI (MIT)"],
-      "dataset_version": "1.0.0",
+      "original_authors": ["Impact Grid Project (MIT)", "Pallets (BSD-3-Clause)", "Sebastián Ramírez / FastAPI (MIT)", "Encode / HTTPX (BSD-3-Clause)"],
+      "dataset_version": "1.1.0",
       "applicable_license": "MIT & BSD-3-Clause (commit metadata only, no source code redistribution)",
       "redistribution_rights": "Permissive MIT/BSD-3-Clause commit path metadata.",
       "modification_rights": "Permitted with attribution.",
       "attribution_requirements": "Retain source repository URLs and license notices.",
-      "derived_model_conditions": "Chronological evaluation (61 queries): hybrid_module_cochange MRR@5=0.3628 vs popularity 0.3071.",
+      "derived_model_conditions": "Chronological evaluation (117 test commits): temporal_cochange achieves highest MRR@5 (0.3421) and Hit Rate@1 (0.2928); popularity achieves highest Recall@5 (0.2918) due to 1.0 query coverage.",
       "restrictions": "Metadata-only co-change does not imply causal runtime dependency.",
-      "sha256": "9d827b94aa17140174b7e0c7138d67e8e30ba40e66074faa16b8f04a4ecc28c0"
+      "sha256": "83994316267c0d11b5db179c519fce179aeb80cc2af0fce9612a4f612bd6e321"
     }
   ]
 }

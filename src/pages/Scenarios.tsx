@@ -4,7 +4,7 @@ import { toast } from "@/components/common/Toast";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { useCurrencyStore } from "@/stores/currencyStore";
 import { ConfirmationModal } from "@/components/common/ConfirmationModal";
-import { Trash2, GitCompare, Play, SlidersHorizontal, Info } from "lucide-react";
+import { Trash2, GitCompare, Play, SlidersHorizontal, Info, Layers, Download } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 
@@ -70,13 +70,58 @@ export default function Scenarios() {
   const [simResult, setSimResult] = useState<SimulationOutput | null>(null);
   const [simulating, setSimulating] = useState(false);
 
+  // Multi-change simultaneous simulation state
+  const [projects, setProjects] = useState<Array<{ id: number; name: string }>>([]);
+  const [multiProjectId, setMultiProjectId] = useState<string>("");
+  const [projectCrs, setProjectCrs] = useState<Array<{ id: number; description?: string; change_type?: string; status?: string }>>([]);
+  const [selectedCrIds, setSelectedCrIds] = useState<number[]>([]);
+  const [multiResult, setMultiResult] = useState<Record<string, unknown> | null>(null);
+  const [runningMulti, setRunningMulti] = useState(false);
+
   useEffect(() => {
     api
       .getScenarios()
       .then((d) => setScenarios(d as unknown as ScenarioItem[]))
+      .catch(() => {});
+    api
+      .getProjects()
+      .then((ps) => {
+        const list = (ps as unknown as Array<{ id: number; name: string }>) || [];
+        setProjects(list);
+        if (list[0]?.id) setMultiProjectId(String(list[0].id));
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!multiProjectId) return;
+    api
+      .getChangeRequests({ project_id: Number(multiProjectId) })
+      .then((crs) => {
+        setProjectCrs((crs as unknown as Array<{ id: number; description?: string; change_type?: string; status?: string }>) || []);
+        setSelectedCrIds([]);
+        setMultiResult(null);
+      })
+      .catch(() => setProjectCrs([]));
+  }, [multiProjectId]);
+
+  const runMultiSimulation = async () => {
+    if (!multiProjectId || selectedCrIds.length < 2) {
+      toast.error("Select at least 2 change requests to simulate combined impact");
+      return;
+    }
+    setRunningMulti(true);
+    try {
+      const res = await api.simulateMultiple(Number(multiProjectId), selectedCrIds);
+      setMultiResult(res);
+      toast.success("Combined multi-change simulation completed");
+    } catch (err: unknown) {
+      toast.error((err as Error).message || "Multi-change simulation failed");
+    } finally {
+      setRunningMulti(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!deleteId) return;
@@ -125,14 +170,23 @@ export default function Scenarios() {
           <h1 className="text-2xl font-bold">Scenarios & Monte Carlo Simulator</h1>
           <p className="text-muted-foreground">{scenarios.length} saved scenarios</p>
         </div>
-        {selected.length >= 2 && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => navigate(`/compare?ids=${selected.join(",")}`)}
-            className="flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+            type="button"
+            onClick={() => api.exportScenariosCsv().catch((err: unknown) => toast.error((err as Error).message || "Export failed"))}
+            className="flex items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-sm font-medium hover:bg-accent"
           >
-            <GitCompare className="h-4 w-4" /> Compare & Pareto ({selected.length})
+            <Download className="h-4 w-4" /> Export CSV
           </button>
-        )}
+          {selected.length >= 2 && (
+            <button
+              onClick={() => navigate(`/compare?ids=${selected.join(",")}`)}
+              className="flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+            >
+              <GitCompare className="h-4 w-4" /> Compare & Pareto ({selected.length})
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Monte Carlo Simulation Panel */}
@@ -319,6 +373,106 @@ export default function Scenarios() {
                     </div>
                   )}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Multi-Change Simultaneous Simulation Panel */}
+      <div className="rounded-2xl border border-border bg-card p-6 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-lg flex items-center gap-2">
+              <Layers className="h-5 w-5 text-primary" /> Multi-Change Simultaneous Impact & Deduplication
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Select 2+ change requests in a project to compare naive summed effort vs deduplicated combined execution.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runMultiSimulation}
+            disabled={runningMulti || selectedCrIds.length < 2}
+            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            <Play className="h-4 w-4" /> {runningMulti ? "Simulating..." : `Simulate Combined (${selectedCrIds.length})`}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={multiProjectId}
+            onChange={(e) => setMultiProjectId(e.target.value)}
+            aria-label="Select project for multi-change simulation"
+            className="rounded-xl border border-border bg-background px-3 py-2 text-sm"
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-muted-foreground">
+            {projectCrs.length} change request(s) available
+          </span>
+        </div>
+
+        {projectCrs.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+            {projectCrs.map((cr) => {
+              const checked = selectedCrIds.includes(cr.id);
+              return (
+                <label
+                  key={cr.id}
+                  className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-xs cursor-pointer ${checked ? "border-primary bg-primary/5" : "border-border"}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setSelectedCrIds((prev) =>
+                        prev.includes(cr.id) ? prev.filter((x) => x !== cr.id) : [...prev, cr.id],
+                      )
+                    }
+                    className="mt-0.5 rounded"
+                  />
+                  <div>
+                    <div className="font-medium">CR #{cr.id} ({cr.change_type || "change"})</div>
+                    <div className="text-muted-foreground line-clamp-1">{cr.description || "No description"}</div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        )}
+
+        {multiResult && (
+          <div className="rounded-xl border border-border bg-accent/20 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div>
+              <div className="text-muted-foreground">Naive Sum Effort</div>
+              <div className="text-base font-bold">
+                {String((multiResult.naive_sum as Record<string, unknown>)?.effort_increase_hours ?? 0)} hrs
+              </div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Combined Deduplicated</div>
+              <div className="text-base font-bold text-primary">
+                {String((multiResult.deduplicated_combined as Record<string, unknown>)?.effort_increase_hours ?? 0)} hrs
+              </div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Shared-Work Savings</div>
+              <div className="text-base font-bold text-emerald-600 dark:text-emerald-400">
+                {String((multiResult.deduplicated_combined as Record<string, unknown>)?.deduplication_savings_hours ?? 0)} hrs
+              </div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Shared Modules</div>
+              <div className="font-medium mt-0.5">
+                {Array.isArray(multiResult.deduplicated_shared_modules) && multiResult.deduplicated_shared_modules.length > 0
+                  ? (multiResult.deduplicated_shared_modules as string[]).join(", ")
+                  : "None"}
               </div>
             </div>
           </div>

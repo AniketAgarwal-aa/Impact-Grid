@@ -7,9 +7,13 @@ import csv
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "ml"))
+from metrics import evaluate_ranking  # noqa: E402
+
 OUT_CSV = ROOT / "ml" / "datasets" / "processed" / "impact_grid_cochange_observed.csv"
 OUT_EVAL = ROOT / "ml" / "cochange_evaluation_report.json"
 
@@ -106,10 +110,8 @@ def build_cochange_dataset() -> dict:
 
     pop_top5 = [k for k, _ in sorted(global_freq.items(), key=lambda x: x[1], reverse=True)[:5]]
 
-    hits_cochange = 0
-    hits_popularity = 0
-    mrr_cochange = 0.0
-    mrr_popularity = 0.0
+    hr_co, rec_co, mrr_co = 0.0, 0.0, 0.0
+    hr_pop, rec_pop, mrr_pop = 0.0, 0.0, 0.0
     evaluated_queries = 0
 
     for r in test_rows:
@@ -123,19 +125,15 @@ def build_cochange_dataset() -> dict:
         ranked_co = [
             k for k, _ in sorted(co_counts.get(seed_file, {}).items(), key=lambda x: x[1], reverse=True)[:5]
         ]
-        if any(cand in targets for cand in ranked_co):
-            hits_cochange += 1
-            for rank, cand in enumerate(ranked_co, start=1):
-                if cand in targets:
-                    mrr_cochange += 1.0 / rank
-                    break
-
-        if any(cand in targets for cand in pop_top5 if cand != seed_file):
-            hits_popularity += 1
-            for rank, cand in enumerate(pop_top5, start=1):
-                if cand != seed_file and cand in targets:
-                    mrr_popularity += 1.0 / rank
-                    break
+        ranked_pop = [c for c in pop_top5 if c != seed_file][:5]
+        e_co = evaluate_ranking(ranked_co, targets, k=5)
+        e_pop = evaluate_ranking(ranked_pop, targets, k=5)
+        hr_co += float(e_co["hit_rate"])
+        rec_co += float(e_co["recall"])
+        mrr_co += float(e_co["mrr"])
+        hr_pop += float(e_pop["hit_rate"])
+        rec_pop += float(e_pop["recall"])
+        mrr_pop += float(e_pop["mrr"])
 
     report = {
         "dataset": "impact_grid_cochange_observed",
@@ -148,10 +146,12 @@ def build_cochange_dataset() -> dict:
         "evaluated_queries": evaluated_queries,
         "sha256": sha256,
         "chronological_test_metrics": {
-            "cochange_frequency_recall_at_5": round(hits_cochange / max(1, evaluated_queries), 4),
-            "cochange_frequency_mrr_at_5": round(mrr_cochange / max(1, evaluated_queries), 4),
-            "popularity_baseline_recall_at_5": round(hits_popularity / max(1, evaluated_queries), 4),
-            "popularity_baseline_mrr_at_5": round(mrr_popularity / max(1, evaluated_queries), 4),
+            "cochange_frequency_hit_rate_at_5": round(hr_co / max(1, evaluated_queries), 4),
+            "cochange_frequency_recall_at_5": round(rec_co / max(1, evaluated_queries), 4),
+            "cochange_frequency_mrr_at_5": round(mrr_co / max(1, evaluated_queries), 4),
+            "popularity_baseline_hit_rate_at_5": round(hr_pop / max(1, evaluated_queries), 4),
+            "popularity_baseline_recall_at_5": round(rec_pop / max(1, evaluated_queries), 4),
+            "popularity_baseline_mrr_at_5": round(mrr_pop / max(1, evaluated_queries), 4),
         },
         "limitations": [
             f"Small single-repository sample ({len(filtered)} commits); statistical power is limited.",

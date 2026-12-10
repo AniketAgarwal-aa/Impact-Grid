@@ -45,18 +45,18 @@
     {
       "name": "impact_grid_cochange_observed",
       "path": "ml/datasets/processed/impact_grid_cochange_observed.csv",
-      "rows": 28,
+      "rows": 31,
       "is_synthetic": false,
-      "provenance": "Impact Grid project-owned git commit history (pinned SHA 770fe3315904cb873c87f0e9b7fd0e25c6287aad, MIT)",
-      "sha256": "aa5e75cb892fc0348ae7a18aa77ce59dfec66dfdb0df527890e42245df6d0e75"
+      "provenance": "Impact Grid project-owned git commit history (MIT)",
+      "sha256": "be813f406b30e92de4acd494242267dda3b1659df1ab8550eeb3559d744f4b9e"
     },
     {
       "name": "multi_repo_cochange_observed",
       "path": "ml/datasets/processed/multi_repo_cochange_observed.csv",
-      "rows": 197,
+      "rows": 388,
       "is_synthetic": false,
-      "provenance": "Blobless commit metadata from Impact-Grid (MIT), pallets/click (BSD-3-Clause), and fastapi/fastapi (MIT)",
-      "sha256": "9d827b94aa17140174b7e0c7138d67e8e30ba40e66074faa16b8f04a4ecc28c0"
+      "provenance": "Blobless commit metadata (--no-merges) from Impact-Grid (MIT), pallets/click (BSD-3-Clause), fastapi/fastapi (MIT), and encode/httpx (BSD-3-Clause)",
+      "sha256": "83994316267c0d11b5db179c519fce179aeb80cc2af0fce9612a4f612bd6e321"
     }
   ]
 }

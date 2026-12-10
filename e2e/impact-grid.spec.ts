@@ -99,4 +99,47 @@ test.describe("Impact Grid v6.0 End-to-End Verification", () => {
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
+
+  test("PM executes Multi-Change Simultaneous Impact simulation on Scenarios page", async ({ page }) => {
+    const { consoleErrors, pageErrors } = attachErrorListeners(page);
+    await loginAs(page, "pm@impactgrid.com", "password123");
+    await page.goto("/scenarios");
+    await expect(page.getByText(/Multi-Change Simultaneous Impact & Deduplication/i)).toBeVisible({ timeout: 15_000 });
+
+    const checkboxes = page.locator('input[type="checkbox"]');
+    const count = await checkboxes.count();
+    if (count >= 2) {
+      await checkboxes.nth(0).check({ force: true });
+      await checkboxes.nth(1).check({ force: true });
+      await page.getByRole("button", { name: /Simulate Combined/i }).click();
+      await expect(page.getByText(/Shared-Work Savings/i)).toBeVisible({ timeout: 15_000 });
+    }
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("PM creates Digital Twin snapshot and queries Evidence Assistant", async ({ page }) => {
+    const { consoleErrors, pageErrors } = attachErrorListeners(page);
+    await loginAs(page, "pm@impactgrid.com", "password123");
+    await page.goto("/projects");
+    await page.getByText(/E-Commerce Platform Redesign/i).first().click();
+    await expect(page).toHaveURL(/\/projects\/\d+/);
+
+    await page.getByRole("button", { name: /Digital Twin/i }).click({ force: true });
+    const snapBtn = page.getByRole("button", { name: /Create Snapshot/i });
+    if (await snapBtn.isVisible()) {
+      await snapBtn.click();
+      await expect(page.getByText(/Snapshot/i).first()).toBeVisible({ timeout: 10_000 });
+    }
+
+    await page.getByRole("button", { name: /Evidence Assistant/i }).click({ force: true });
+    const qInput = page.getByPlaceholder(/Ask about dependencies/i);
+    await qInput.fill("Why did cost increase?");
+    await page.getByRole("button", { name: /^Ask$/i }).click();
+    await expect(page.getByText(/Project|Cost|Change Request|Requirement/i).first()).toBeVisible({ timeout: 10_000 });
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
 });

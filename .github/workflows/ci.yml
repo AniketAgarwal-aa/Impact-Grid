@@ -36,12 +36,12 @@ jobs:
         run: alembic upgrade head
       - name: Pytest with coverage
         working-directory: backend
-        run: pytest --cov=app --cov-report=term-missing --cov-fail-under=78 -v
+        run: pytest --cov=app --cov-report=term-missing --cov-fail-under=85 -v
       - name: ML artifact checksum, manifest & SBOM validation
         working-directory: backend
         run: |
           python -c "from app.engines.hybrid_predictor import HybridImpactPredictor; res = HybridImpactPredictor.predict({'team_size': 5, 'total_budget': 500000, 'timeline_days': 30, 'stage': 'mid'}, {'change_type': 'refactor', 'priority': 'high', 'description': 'payment gateway refactor', 'affected_modules': ['payment']}, kloc=15.0); assert 'deterministic_estimate' in res and 'ml_advisory' in res and res['ml_advisory']['project_effort_cocomo'] is not None"
-          python -c "import json; json.load(open('../ml/datasets/manifest.json')); json.load(open('../ml/datasets/RIGHTS_MANIFEST.json')); json.load(open('../ml/artifacts/registry.json')); json.load(open('../docs/sbom.json'))"
+          python -c "import hashlib, json, pathlib; root = pathlib.Path('..'); m = json.load(open(root / 'ml/datasets/manifest.json')); [(_ for _ in ()).throw(AssertionError(d['name'])) for d in m['datasets'] if hashlib.sha256((root / d['path']).read_bytes()).hexdigest() != d['sha256']]; r = json.load(open(root / 'ml/artifacts/registry.json')); [(_ for _ in ()).throw(AssertionError(a['name'])) for a in r['models'] if hashlib.sha256((root / a['artifact_path']).read_bytes()).hexdigest() != a['sha256']]; json.load(open(root / 'ml/datasets/RIGHTS_MANIFEST.json')); json.load(open(root / 'docs/sbom.json')); print('All dataset & artifact SHA-256 checksums verified')"
 
   frontend:
     name: Frontend Lint, Typecheck, Vitest & Build
@@ -55,7 +55,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: npx vitest run --coverage
       - run: npm run build
 
   postgres-migration:
