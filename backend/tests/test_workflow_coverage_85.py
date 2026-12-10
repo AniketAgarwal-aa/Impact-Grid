@@ -674,3 +674,46 @@ def test_health_ready_public_settings_and_root(client):
     pub = client.get("/api/settings/public")
     assert pub.status_code == 200
     assert "app.name" in pub.json()
+
+
+def test_cpm_schedule_conflicts_and_ranked_tests():
+    from pathlib import Path
+
+    from app.engines.repo_intel import RepositoryIntelligenceEngine
+    from app.engines.simulator import ScenarioSimulator
+
+    # 1. CPM schedule: A(4h) -> B(6h) -> D(2h), A(4h) -> C(3h) -> D(2h)
+    # Critical path is A -> B -> D (12h); C has 3h slack
+    cpm = ScenarioSimulator.compute_cpm_schedule([
+        {"id": "A", "duration_hours": 4, "depends_on": []},
+        {"id": "B", "duration_hours": 6, "depends_on": ["A"]},
+        {"id": "C", "duration_hours": 3, "depends_on": ["A"]},
+        {"id": "D", "duration_hours": 2, "depends_on": ["B", "C"]},
+    ])
+    assert cpm["project_duration_hours"] == 12.0
+    assert cpm["has_cycle"] is False
+    assert cpm["critical_path"] == ["A", "B", "D"]
+    by_id = {t["id"]: t for t in cpm["tasks"]}
+    assert by_id["C"]["slack_hours"] == 3.0
+    assert by_id["C"]["is_critical"] is False
+
+    # 2. Change conflicts detection
+    conflicts = ScenarioSimulator.detect_change_conflicts([
+        {"change_type": "modification", "affected_modules": ["auth", "billing"]},
+        {"change_type": "removal", "affected_modules": ["billing"]},
+    ])
+    assert len(conflicts) == 1
+    assert conflicts[0]["shared_modules"] == ["billing"]
+    assert conflicts[0]["severity"] == "high"
+
+    # 3. Ranked tests on workspace backend
+    repo_root = Path(__file__).resolve().parents[2]
+    res = RepositoryIntelligenceEngine.analyze_local_repository(
+        str(repo_root),
+        affected_modules=["simulator"],
+        change_keywords=["simulator", "calculator"],
+        max_files=120,
+    )
+    assert "ranked_tests" in res
+    assert len(res["ranked_tests"]) >= 1
+    assert res["ranked_tests"][0]["evidence_type"] in ("statically_linked", "keyword_matched", "suite_fallback")

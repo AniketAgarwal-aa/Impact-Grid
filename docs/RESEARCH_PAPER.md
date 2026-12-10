@@ -107,18 +107,19 @@ Software change impact analysis requires answering four coupled questions before
 
 > **Metric Correction Note**: An earlier draft of this section (`197` commits, `61` first-file queries) computed `1.0 if any(hits) else 0.0` and labeled it `Recall@5`; that formula is **Hit Rate@5**, not Recall@5 (`|top_K ∩ targets| / |targets|`). The historical first-file Hit Rate@5 numbers (`popularity: 0.4590`, `cochange_freq: 0.3607`, `temporal_cochange: 0.3934`, `hybrid_module_cochange: 0.4590`) are preserved for transparency. Below we report the corrected, commit-macro-averaged evaluation using `ml/metrics.py` across all eligible query files per commit (excluding merge commits, lockfiles, and >30-file bulk commits).
 
-Across `388` filtered commits (`117` chronological held-out test commits, `target_candidate_coverage = 0.7174`) spanning four permissive repositories (`Impact-Grid` MIT, `pallets/click` BSD-3-Clause, `fastapi/fastapi` MIT, `encode/httpx` BSD-3-Clause):
+Across `387` filtered commits (`118` chronological held-out test commits, `target_candidate_coverage = 0.7208`) spanning four permissive repositories (`Impact-Grid` MIT, `pallets/click` BSD-3-Clause, `fastapi/fastapi` MIT, `encode/httpx` BSD-3-Clause):
 
 | Method | Hit Rate@1 | Recall@1 | Hit Rate@5 (95% CI) | Recall@5 (95% CI) | Precision@5 | MRR@5 | nDCG@5 | Query Cov |
 |---|---:|---:|---|---|---:|---:|---:|---:|
-| `popularity` | 0.1364 | 0.0858 | **0.5398** [0.4556, 0.6238] | **0.2918** [0.2322, 0.3535] | **0.1425** | 0.2939 | 0.2463 | **1.0000** |
-| `cochange_freq` | 0.2429 | 0.1316 | 0.4554 [0.3746, 0.5277] | 0.2743 [0.2148, 0.3355] | 0.1383 | 0.3221 | 0.2635 | 0.7174 |
-| `temporal_cochange` | **0.2928** | **0.1552** | 0.4435 [0.3662, 0.5183] | 0.2625 [0.2056, 0.3239] | 0.1389 | **0.3421** | **0.2736** | 0.7174 |
-| `jaccard_cochange` | 0.2339 | 0.1261 | 0.3487 [0.2778, 0.4222] | 0.1908 [0.1370, 0.2498] | 0.0975 | 0.2755 | 0.2049 | 0.7174 |
-| `module_proximity` | 0.0498 | 0.0185 | 0.0887 [0.0569, 0.1233] | 0.0310 [0.0151, 0.0548] | 0.0269 | 0.0631 | 0.0415 | 0.4070 |
-| `hybrid_normalized_cochange` | 0.1761 | 0.1104 | 0.3606 [0.2972, 0.4243] | 0.2011 [0.1487, 0.2604] | 0.1027 | 0.2409 | 0.1987 | 0.8655 |
+| `popularity` | 0.1437 | 0.0936 | **0.5522** [0.4758, 0.6293] | **0.2995** [0.2425, 0.3510] | 0.1460 | 0.3020 | 0.2548 | **1.0000** |
+| `cochange_freq` | 0.2508 | 0.1393 | 0.4631 [0.3920, 0.5376] | 0.2809 [0.2204, 0.3391] | 0.1395 | 0.3299 | 0.2705 | 0.7208 |
+| `temporal_cochange` | 0.3016 | 0.1629 | 0.4536 [0.3812, 0.5217] | 0.2696 [0.2152, 0.3257] | 0.1405 | 0.3513 | 0.2811 | 0.7208 |
+| `jaccard_cochange` | 0.2418 | 0.1338 | 0.3570 [0.2904, 0.4263] | 0.1983 [0.1445, 0.2544] | 0.0989 | 0.2835 | 0.2124 | 0.7208 |
+| `module_proximity` | 0.0502 | 0.0185 | 0.0888 [0.0554, 0.1269] | 0.0308 [0.0137, 0.0548] | 0.0268 | 0.0634 | 0.0414 | 0.3955 |
+| `hybrid_normalized_cochange` | 0.1867 | 0.1186 | 0.3700 [0.3022, 0.4332] | 0.2087 [0.1553, 0.2661] | 0.1046 | 0.2509 | 0.2069 | 0.8563 |
+| `hybrid_temporal_popularity` | **0.3162** | **0.1693** | 0.5275 [0.4508, 0.6037] | 0.2952 [0.2408, 0.3503] | **0.1613** | **0.3846** | **0.3061** | **1.0000** |
 
-**Key Findings**: `temporal_cochange` (30-day exponential decay) achieves the strongest top-1 ranking (`Hit Rate@1 = 0.2928`, `MRR@5 = 0.3421`, `nDCG@5 = 0.2736`), while `popularity` achieves the highest `@5` recall (`0.2918`) because `28.26%` of test files are cold-start files absent from the training window (`query_coverage = 0.7174` for co-change). Structural AST/dependency analysis therefore remains primary in production, with time-decayed co-change as an auxiliary ranking signal.
+**Key Findings**: Combining time-decayed co-change with module-directory and global-popularity cold-start fallback (`hybrid_temporal_popularity`) achieves `QueryCov = 1.0000`, the strongest top-1 ranking (`Hit Rate@1 = 0.3162`, `MRR@5 = 0.3846`, `nDCG@5 = 0.3061`, `Precision@5 = 0.1613`), and `Recall@5 = 0.2952` (vs `popularity = 0.2995`). The remaining `27.92%` unreachable targets (`1 - 0.7208`) are newly introduced cold-start files absent from prior commits. Structural AST/dependency analysis therefore remains primary in production, with `hybrid_temporal_popularity` as an auxiliary ranking signal.
 
 ---
 

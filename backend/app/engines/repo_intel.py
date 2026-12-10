@@ -268,19 +268,40 @@ class RepositoryIntelligenceEngine:
 
         churn_info = cls._git_churn(root)
 
-        # Match change request keywords / modules to potentially affected files & tests
+        # Match change request keywords / modules to potentially affected files & rank tests
         kws = [k.lower() for k in (change_keywords or []) if k] + [m.lower() for m in (affected_modules or []) if m]
         matched_files = []
         matched_tests = []
+        ranked_tests: list[dict[str, Any]] = []
+        file_by_path = {f["path"]: f for f in files_analyzed}
+        matched_buckets = set()
         if kws:
             for f in files_analyzed:
                 rel_low = f["path"].lower()
                 if any(k in rel_low or k == f["module"] for k in kws):
                     matched_files.append(f["path"])
+                    matched_buckets.add(f["module"])
             for t in test_files:
                 t_low = t.lower()
-                if any(k in t_low for k in kws):
+                t_info = file_by_path.get(t, {})
+                t_imports = [str(imp).lower() for imp in t_info.get("imports", [])]
+                kw_hits = [k for k in kws if k in t_low]
+                import_hits = [b for b in matched_buckets if any(b in imp for imp in t_imports)]
+                if import_hits or kw_hits:
                     matched_tests.append(t)
+                    score = round(len(import_hits) * 2.0 + len(kw_hits) * 1.0, 2)
+                    ranked_tests.append({
+                        "test_file": t,
+                        "score": score,
+                        "evidence_type": "statically_linked" if import_hits else "keyword_matched",
+                        "matched_modules": sorted(set(import_hits or kw_hits)),
+                    })
+        ranked_tests.sort(key=lambda x: (-x["score"], x["test_file"]))
+        if not ranked_tests:
+            ranked_tests = [
+                {"test_file": t, "score": 0.1, "evidence_type": "suite_fallback", "matched_modules": []}
+                for t in test_files[:25]
+            ]
 
         avg_complexity = (
             round(sum(f.get("cyclomatic_approx", 1) for f in files_analyzed) / max(1, len(files_analyzed)), 2)
@@ -309,6 +330,7 @@ class RepositoryIntelligenceEngine:
             "git_churn": churn_info,
             "potentially_affected_files": matched_files[:40],
             "potentially_affected_tests": (matched_tests or test_files)[:25],
+            "ranked_tests": ranked_tests[:25],
             "estimated_blast_radius_files": len(matched_files),
             "confidence_and_limitations": {
                 "analysis_type": "read_only_static_ast_and_git_churn",

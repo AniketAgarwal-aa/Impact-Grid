@@ -75,9 +75,9 @@
       "redistribution_rights": "Full project-owned redistribution and modification permitted under MIT.",
       "modification_rights": "Full modification permitted under MIT.",
       "attribution_requirements": "Impact Grid Project.",
-      "derived_model_conditions": "Chronological co-change baseline evaluated; Recall@5=0.0 due to small sample (28 commits); structural AST remains primary.",
+      "derived_model_conditions": "Chronological co-change baseline evaluated; HitRate@5=0.0 and Recall@5=0.0 due to small sample (31 commits); structural AST remains primary.",
       "restrictions": "Small single-repo sample; static co-change does not imply causal runtime dependency.",
-      "sha256": "aa5e75cb892fc0348ae7a18aa77ce59dfec66dfdb0df527890e42245df6d0e75"
+      "sha256": "be813f406b30e92de4acd494242267dda3b1659df1ab8550eeb3559d744f4b9e"
     },
     {
       "dataset": "multi_repo_cochange_observed.csv",
@@ -94,9 +94,9 @@
       "redistribution_rights": "Permissive MIT/BSD-3-Clause commit path metadata.",
       "modification_rights": "Permitted with attribution.",
       "attribution_requirements": "Retain source repository URLs and license notices.",
-      "derived_model_conditions": "Chronological evaluation (117 test commits): temporal_cochange achieves highest MRR@5 (0.3421) and Hit Rate@1 (0.2928); popularity achieves highest Recall@5 (0.2918) due to 1.0 query coverage.",
+      "derived_model_conditions": "Chronological evaluation (118 test commits): hybrid_temporal_popularity achieves highest Hit Rate@1 (0.3162), MRR@5 (0.3846), nDCG@5 (0.3061), Precision@5 (0.1613), and QueryCov (1.0000); popularity achieves highest Recall@5 (0.2995) vs hybrid_temporal_popularity (0.2952).",
       "restrictions": "Metadata-only co-change does not imply causal runtime dependency.",
-      "sha256": "83994316267c0d11b5db179c519fce179aeb80cc2af0fce9612a4f612bd6e321"
+      "sha256": "e57895758b9b88f5ed0f630605d3405551141eb6a4696cfeb5977f1eaa06ff06"
     }
   ]
 }

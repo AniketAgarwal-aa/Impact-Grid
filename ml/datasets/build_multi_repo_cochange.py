@@ -156,6 +156,7 @@ def run() -> dict:
         "temporal_cochange",
         "module_proximity",
         "hybrid_normalized_cochange",
+        "hybrid_temporal_popularity",
     )
     commit_scores: dict[str, dict[str, list[float]]] = {
         m: {"hit_rate_5": [], "recall_5": [], "precision_5": [], "mrr_5": [], "ndcg_5": [], "hit_rate_1": [], "recall_1": [], "hit_rate_10": [], "recall_10": [], "query_cov": [], "target_cov": []}
@@ -233,6 +234,13 @@ def run() -> dict:
                         hybrid.append(cand)
                     if len(hybrid) >= 10:
                         break
+                # Hybrid temporal + module + popularity fallback (ensures 1.0 query coverage on cold-start)
+                hybrid_tp = list(cands_temp)
+                for cand in [*cands_mod, *cands_pop]:
+                    if cand not in hybrid_tp:
+                        hybrid_tp.append(cand)
+                    if len(hybrid_tp) >= 10:
+                        break
 
                 for m_name, ranked in (
                     ("popularity", cands_pop),
@@ -241,6 +249,7 @@ def run() -> dict:
                     ("temporal_cochange", cands_temp),
                     ("module_proximity", cands_mod),
                     ("hybrid_normalized_cochange", hybrid),
+                    ("hybrid_temporal_popularity", hybrid_tp),
                 ):
                     e1 = evaluate_ranking(ranked, targets, k=1, candidate_universe=candidate_universe)
                     e5 = evaluate_ranking(ranked, targets, k=5, candidate_universe=candidate_universe)

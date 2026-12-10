@@ -255,6 +255,7 @@ class ScenarioSimulator:
             int(round(naive_days * ratio)),
         )
         savings_hours = round(max(0.0, naive_hours - dedup_hours), 2)
+        conflicts = ScenarioSimulator.detect_change_conflicts(changes)
 
         return {
             "change_count": len(changes),
@@ -262,6 +263,7 @@ class ScenarioSimulator:
             "engine_version": "6.0",
             "unique_modules": sorted(seen_modules),
             "deduplicated_shared_modules": sorted(shared_modules),
+            "conflicts": conflicts,
             "naive_sum": {
                 "cost_increase": naive_cost,
                 "effort_increase_hours": naive_hours,
@@ -281,4 +283,102 @@ class ScenarioSimulator:
                 "Shared affected_modules across simultaneous CRs share integration and regression testing overhead.",
                 "Deduplicated effort is bounded between max(single CR effort) and naive sum of individual CRs.",
             ],
+        }
+
+    @staticmethod
+    def detect_change_conflicts(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Identify overlapping modules or incompatible change types between simultaneous CRs without auto-rejecting."""
+        conflicts: List[Dict[str, Any]] = []
+        for i in range(len(changes)):
+            mods_i = {str(m).strip().lower() for m in (changes[i].get("affected_modules") or []) if str(m).strip()}
+            type_i = str(changes[i].get("change_type", "modification")).lower()
+            for j in range(i + 1, len(changes)):
+                mods_j = {str(m).strip().lower() for m in (changes[j].get("affected_modules") or []) if str(m).strip()}
+                overlap = sorted(mods_i & mods_j)
+                if not overlap:
+                    continue
+                type_j = str(changes[j].get("change_type", "modification")).lower()
+                severity = "high" if ("removal" in (type_i, type_j) or "architectural" in (type_i, type_j)) else "moderate"
+                conflicts.append({
+                    "cr_index_a": i,
+                    "cr_index_b": j,
+                    "shared_modules": overlap,
+                    "severity": severity,
+                    "kind": "structural_overlap" if severity == "moderate" else "conflicting_modification",
+                    "recommendation": f"Coordinate merge order and regression tests for shared module(s): {', '.join(overlap)}.",
+                })
+        return conflicts
+
+    @staticmethod
+    def compute_cpm_schedule(tasks: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """
+        Deterministic Critical Path Method (CPM) over a DAG of tasks:
+        each task has {id, duration_hours, depends_on: [id, ...]}.
+        Returns earliest/latest start & finish, slack, and critical path.
+        """
+        if not tasks:
+            return {"project_duration_hours": 0.0, "critical_path": [], "tasks": []}
+        by_id: Dict[str, Dict[str, Any]] = {}
+        for t in tasks:
+            tid = str(t["id"])
+            dur = max(0.0, float(t.get("duration_hours", 0.0)))
+            deps = [str(d) for d in (t.get("depends_on") or []) if str(d) != tid]
+            by_id[tid] = {"id": tid, "duration_hours": dur, "depends_on": deps, "succ": []}
+        for tid, node in by_id.items():
+            for dep in node["depends_on"]:
+                if dep in by_id:
+                    by_id[dep]["succ"].append(tid)
+
+        # Kahn topological order (cycle-safe fallback if cyclic)
+        indeg = {tid: sum(1 for d in n["depends_on"] if d in by_id) for tid, n in by_id.items()}
+        queue = [tid for tid, deg in indeg.items() if deg == 0]
+        topo: List[str] = []
+        while queue:
+            curr = queue.pop(0)
+            topo.append(curr)
+            for nxt in by_id[curr]["succ"]:
+                indeg[nxt] -= 1
+                if indeg[nxt] == 0:
+                    queue.append(nxt)
+        has_cycle = len(topo) != len(by_id)
+        if has_cycle:
+            topo = list(by_id.keys())
+
+        es: Dict[str, float] = {}
+        ef: Dict[str, float] = {}
+        for tid in topo:
+            preds = [d for d in by_id[tid]["depends_on"] if d in ef]
+            es[tid] = max((ef[d] for d in preds), default=0.0)
+            ef[tid] = round(es[tid] + by_id[tid]["duration_hours"], 4)
+
+        total_dur = round(max(ef.values(), default=0.0), 4)
+        ls: Dict[str, float] = {}
+        lf: Dict[str, float] = {}
+        for tid in reversed(topo):
+            succs = [s for s in by_id[tid]["succ"] if s in ls]
+            lf[tid] = min((ls[s] for s in succs), default=total_dur)
+            ls[tid] = round(lf[tid] - by_id[tid]["duration_hours"], 4)
+
+        out_tasks = []
+        critical_path = []
+        for tid in topo:
+            slack = round(max(0.0, ls[tid] - es[tid]), 4)
+            is_crit = slack <= 1e-6 and by_id[tid]["duration_hours"] > 0
+            if is_crit:
+                critical_path.append(tid)
+            out_tasks.append({
+                "id": tid,
+                "duration_hours": by_id[tid]["duration_hours"],
+                "earliest_start": es[tid],
+                "earliest_finish": ef[tid],
+                "latest_start": ls[tid],
+                "latest_finish": lf[tid],
+                "slack_hours": slack,
+                "is_critical": is_crit,
+            })
+        return {
+            "project_duration_hours": total_dur,
+            "has_cycle": has_cycle,
+            "critical_path": critical_path,
+            "tasks": out_tasks,
         }

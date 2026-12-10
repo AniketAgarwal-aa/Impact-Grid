@@ -142,4 +142,29 @@ test.describe("Impact Grid v6.0 End-to-End Verification", () => {
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
+
+  test("PM records Actual Outcome and verifies Reports export & Theme toggle", async ({ page }) => {
+    const { consoleErrors, pageErrors } = attachErrorListeners(page);
+    await loginAs(page, "pm@impactgrid.com", "password123");
+
+    // Verify Reports page & project selection
+    await page.goto("/reports");
+    await expect(page.getByText(/Reports/i).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/E-Commerce Platform Redesign/i).first()).toBeVisible();
+
+    // Verify ML Research Governance & model registry cards
+    await page.goto("/ml-research");
+    await expect(page.getByText(/ML Research & Model Governance/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/effort_cocomo_nasa_v1/i)).toBeVisible();
+
+    // Verify Actual Outcomes tab on project detail
+    await page.goto("/projects");
+    await page.getByText(/E-Commerce Platform Redesign/i).first().click();
+    await expect(page).toHaveURL(/\/projects\/\d+/);
+    await page.getByRole("button", { name: /Actual Outcomes/i }).click({ force: true });
+    await expect(page.getByText(/Verified Samples/i)).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
 });

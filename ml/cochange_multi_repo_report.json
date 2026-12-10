@@ -1,13 +1,13 @@
 {
   "dataset": "multi_repo_cochange_observed",
-  "total_filtered_commits": 384,
+  "total_filtered_commits": 387,
   "repositories": [
     {
       "repo": "Impact-Grid",
       "license": "MIT",
-      "pinned_head_sha": "9823fb01ad87fe05d3bfd4ed2906eeadfabe2b31",
-      "filtered_commits": 28,
-      "train_commits": 19,
+      "pinned_head_sha": "d08651b45e430a684df5d5b1188d5501cfb0ca7c",
+      "filtered_commits": 29,
+      "train_commits": 20,
       "test_commits": 9
     },
     {
@@ -21,10 +21,10 @@
     {
       "repo": "fastapi/fastapi",
       "license": "MIT",
-      "pinned_head_sha": "91a970723a78d4d7fc0ec91f67a143c5eb61a616",
-      "filtered_commits": 96,
-      "train_commits": 67,
-      "test_commits": 29
+      "pinned_head_sha": "db70c3c1a3369c2a0ae26ceb92239abaf305e17b",
+      "filtered_commits": 98,
+      "train_commits": 68,
+      "test_commits": 30
     },
     {
       "repo": "encode/httpx",
@@ -35,7 +35,7 @@
       "test_commits": 32
     }
   ],
-  "sha256": "83994316267c0d11b5db179c519fce179aeb80cc2af0fce9612a4f612bd6e321",
+  "sha256": "e57895758b9b88f5ed0f630605d3405551141eb6a4696cfeb5977f1eaa06ff06",
   "metric_correction_note": "Corrected prior bug where recall was computed as 1.0 if any(hits) else 0.0 (which is Hit Rate@K). Hit Rate@K and true Recall@K are now reported separately and averaged per commit across all eligible query files.",
   "historical_buggy_report_preserved": {
     "note": "Previously mislabeled Recall@5 (actually Hit Rate@5 on 61 first-file queries across 3 repos)",
@@ -46,142 +46,165 @@
   },
   "corrected_results": {
     "popularity": {
-      "test_commits": 117,
-      "hit_rate_at_1": 0.1364,
-      "recall_at_1": 0.0858,
-      "hit_rate_at_5": 0.5398,
+      "test_commits": 118,
+      "hit_rate_at_1": 0.1437,
+      "recall_at_1": 0.0936,
+      "hit_rate_at_5": 0.5522,
       "hit_rate_at_5_ci95": [
-        0.4556,
-        0.6238
+        0.4758,
+        0.6293
       ],
-      "recall_at_5": 0.2918,
+      "recall_at_5": 0.2995,
       "recall_at_5_ci95": [
-        0.2322,
-        0.3535
+        0.2425,
+        0.351
       ],
-      "repo_macro_recall_at_5": 0.2301,
-      "precision_at_5": 0.1425,
-      "mrr_at_5": 0.2939,
-      "ndcg_at_5": 0.2463,
-      "hit_rate_at_10": 0.6175,
-      "recall_at_10": 0.3876,
+      "repo_macro_recall_at_5": 0.2382,
+      "precision_at_5": 0.146,
+      "mrr_at_5": 0.302,
+      "ndcg_at_5": 0.2548,
+      "hit_rate_at_10": 0.6292,
+      "recall_at_10": 0.3945,
       "query_coverage": 1.0,
-      "target_candidate_coverage": 0.7174
+      "target_candidate_coverage": 0.7208
     },
     "cochange_freq": {
-      "test_commits": 117,
-      "hit_rate_at_1": 0.2429,
-      "recall_at_1": 0.1316,
-      "hit_rate_at_5": 0.4554,
+      "test_commits": 118,
+      "hit_rate_at_1": 0.2508,
+      "recall_at_1": 0.1393,
+      "hit_rate_at_5": 0.4631,
       "hit_rate_at_5_ci95": [
-        0.3746,
-        0.5277
+        0.392,
+        0.5376
       ],
-      "recall_at_5": 0.2743,
+      "recall_at_5": 0.2809,
       "recall_at_5_ci95": [
-        0.2148,
-        0.3355
+        0.2204,
+        0.3391
       ],
-      "repo_macro_recall_at_5": 0.2268,
-      "precision_at_5": 0.1383,
-      "mrr_at_5": 0.3221,
-      "ndcg_at_5": 0.2635,
-      "hit_rate_at_10": 0.5154,
-      "recall_at_10": 0.3337,
-      "query_coverage": 0.7174,
-      "target_candidate_coverage": 0.7174
+      "repo_macro_recall_at_5": 0.2341,
+      "precision_at_5": 0.1395,
+      "mrr_at_5": 0.3299,
+      "ndcg_at_5": 0.2705,
+      "hit_rate_at_10": 0.5226,
+      "recall_at_10": 0.34,
+      "query_coverage": 0.7208,
+      "target_candidate_coverage": 0.7208
     },
     "jaccard_cochange": {
-      "test_commits": 117,
-      "hit_rate_at_1": 0.2339,
-      "recall_at_1": 0.1261,
-      "hit_rate_at_5": 0.3487,
+      "test_commits": 118,
+      "hit_rate_at_1": 0.2418,
+      "recall_at_1": 0.1338,
+      "hit_rate_at_5": 0.357,
       "hit_rate_at_5_ci95": [
-        0.2778,
-        0.4222
+        0.2904,
+        0.4263
       ],
-      "recall_at_5": 0.1908,
+      "recall_at_5": 0.1983,
       "recall_at_5_ci95": [
-        0.137,
-        0.2498
+        0.1445,
+        0.2544
       ],
-      "repo_macro_recall_at_5": 0.1642,
-      "precision_at_5": 0.0975,
-      "mrr_at_5": 0.2755,
-      "ndcg_at_5": 0.2049,
-      "hit_rate_at_10": 0.4692,
-      "recall_at_10": 0.2965,
-      "query_coverage": 0.7174,
-      "target_candidate_coverage": 0.7174
+      "repo_macro_recall_at_5": 0.1722,
+      "precision_at_5": 0.0989,
+      "mrr_at_5": 0.2835,
+      "ndcg_at_5": 0.2124,
+      "hit_rate_at_10": 0.4791,
+      "recall_at_10": 0.3034,
+      "query_coverage": 0.7208,
+      "target_candidate_coverage": 0.7208
     },
     "temporal_cochange": {
-      "test_commits": 117,
-      "hit_rate_at_1": 0.2928,
-      "recall_at_1": 0.1552,
-      "hit_rate_at_5": 0.4435,
+      "test_commits": 118,
+      "hit_rate_at_1": 0.3016,
+      "recall_at_1": 0.1629,
+      "hit_rate_at_5": 0.4536,
       "hit_rate_at_5_ci95": [
-        0.3662,
-        0.5183
+        0.3812,
+        0.5217
       ],
-      "recall_at_5": 0.2625,
+      "recall_at_5": 0.2696,
       "recall_at_5_ci95": [
-        0.2056,
-        0.3239
+        0.2152,
+        0.3257
       ],
-      "repo_macro_recall_at_5": 0.2125,
-      "precision_at_5": 0.1389,
-      "mrr_at_5": 0.3421,
-      "ndcg_at_5": 0.2736,
-      "hit_rate_at_10": 0.4918,
-      "recall_at_10": 0.3219,
-      "query_coverage": 0.7174,
-      "target_candidate_coverage": 0.7174
+      "repo_macro_recall_at_5": 0.2209,
+      "precision_at_5": 0.1405,
+      "mrr_at_5": 0.3513,
+      "ndcg_at_5": 0.2811,
+      "hit_rate_at_10": 0.5015,
+      "recall_at_10": 0.3288,
+      "query_coverage": 0.7208,
+      "target_candidate_coverage": 0.7208
     },
     "module_proximity": {
-      "test_commits": 117,
-      "hit_rate_at_1": 0.0498,
+      "test_commits": 118,
+      "hit_rate_at_1": 0.0502,
       "recall_at_1": 0.0185,
-      "hit_rate_at_5": 0.0887,
+      "hit_rate_at_5": 0.0888,
       "hit_rate_at_5_ci95": [
-        0.0569,
-        0.1233
+        0.0554,
+        0.1269
       ],
-      "recall_at_5": 0.031,
+      "recall_at_5": 0.0308,
       "recall_at_5_ci95": [
-        0.0151,
+        0.0137,
         0.0548
       ],
-      "repo_macro_recall_at_5": 0.0289,
-      "precision_at_5": 0.0269,
-      "mrr_at_5": 0.0631,
-      "ndcg_at_5": 0.0415,
-      "hit_rate_at_10": 0.1068,
-      "recall_at_10": 0.0416,
-      "query_coverage": 0.407,
-      "target_candidate_coverage": 0.7174
+      "repo_macro_recall_at_5": 0.0288,
+      "precision_at_5": 0.0268,
+      "mrr_at_5": 0.0634,
+      "ndcg_at_5": 0.0414,
+      "hit_rate_at_10": 0.1067,
+      "recall_at_10": 0.0413,
+      "query_coverage": 0.3955,
+      "target_candidate_coverage": 0.7208
     },
     "hybrid_normalized_cochange": {
-      "test_commits": 117,
-      "hit_rate_at_1": 0.1761,
-      "recall_at_1": 0.1104,
-      "hit_rate_at_5": 0.3606,
+      "test_commits": 118,
+      "hit_rate_at_1": 0.1867,
+      "recall_at_1": 0.1186,
+      "hit_rate_at_5": 0.37,
       "hit_rate_at_5_ci95": [
-        0.2972,
-        0.4243
+        0.3022,
+        0.4332
       ],
-      "recall_at_5": 0.2011,
+      "recall_at_5": 0.2087,
       "recall_at_5_ci95": [
-        0.1487,
-        0.2604
+        0.1553,
+        0.2661
       ],
-      "repo_macro_recall_at_5": 0.1706,
-      "precision_at_5": 0.1027,
-      "mrr_at_5": 0.2409,
-      "ndcg_at_5": 0.1987,
-      "hit_rate_at_10": 0.4448,
-      "recall_at_10": 0.2696,
-      "query_coverage": 0.8655,
-      "target_candidate_coverage": 0.7174
+      "repo_macro_recall_at_5": 0.179,
+      "precision_at_5": 0.1046,
+      "mrr_at_5": 0.2509,
+      "ndcg_at_5": 0.2069,
+      "hit_rate_at_10": 0.4543,
+      "recall_at_10": 0.2769,
+      "query_coverage": 0.8563,
+      "target_candidate_coverage": 0.7208
+    },
+    "hybrid_temporal_popularity": {
+      "test_commits": 118,
+      "hit_rate_at_1": 0.3162,
+      "recall_at_1": 0.1693,
+      "hit_rate_at_5": 0.5275,
+      "hit_rate_at_5_ci95": [
+        0.4508,
+        0.6037
+      ],
+      "recall_at_5": 0.2952,
+      "recall_at_5_ci95": [
+        0.2408,
+        0.3503
+      ],
+      "repo_macro_recall_at_5": 0.2425,
+      "precision_at_5": 0.1613,
+      "mrr_at_5": 0.3846,
+      "ndcg_at_5": 0.3061,
+      "hit_rate_at_10": 0.6019,
+      "recall_at_10": 0.3699,
+      "query_coverage": 1.0,
+      "target_candidate_coverage": 0.7208
     }
   },
   "limitations": [

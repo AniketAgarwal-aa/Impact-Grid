@@ -16,13 +16,13 @@
 - [x] Streaming CSV, XLSX, and PDF exports (`backend/app/services/exports.py`)
 - [x] ML Datasets & Evaluation (`effort_cocomo_nasa_v1`, `defect_risk_jm1_v1`, TF-IDF similarity, `/api/ml/*`, local HF/Kaggle bundles)
 - [x] Frontend ESLint (0 errors, 0 warnings), TypeScript `tsc --noEmit`, Vite build, `ProjectEngineeringInsights` UI
-- [x] Backend `ruff check` + `pytest` (**66/66 passing**, **85.08% coverage**, `--cov-fail-under=85` enforced in CI) + Alembic clean & legacy upgrade verified
-- [x] Frontend Vitest unit/component tests (**15/15 passing** with `@vitest/coverage-v8`: `17.59%` stmts / `39.52%` branches; `Scenarios.tsx` `85.44%`)
+- [x] Backend `ruff check` + `pytest` (**67/67 passing**, **85.23% coverage**, `--cov-fail-under=85` enforced in CI) + Alembic clean & legacy upgrade verified
+- [x] Frontend Vitest unit/component tests (**28/28 passing** with `@vitest/coverage-v8`: `39.26%` stmts / `49.39%` branches; `src/pages` `54.97%`)
 - [x] CI/CD (`.github/workflows/ci.yml`: `--cov-fail-under=85`, SHA-256 dataset & artifact checksum checks, `vitest --coverage`), Dockerfiles, `docker-compose.yml`, `scripts/dev.sh` / `scripts/dev.ps1`, full `docs/` & `CHANGELOG.md`
-- [x] Research metric correction (`ml/metrics.py`, `test_research_metrics.py`, 4-repo `388`-commit co-change dataset, `docs/RESEARCH_PAPER.md` §6.5) + Multi-Change UI (`src/pages/Scenarios.tsx`)
+- [x] Research metric correction (`ml/metrics.py`, `test_research_metrics.py`, 4-repo `387`-commit co-change dataset + `hybrid_temporal_popularity` ablation, `docs/RESEARCH_PAPER.md` §6.5) + Multi-Change UI (`src/pages/Scenarios.tsx`), CPM scheduling, conflict detection, and ranked test impact
 
 ## Completed Gates
-- [x] Playwright E2E desktop + mobile verification (**10/10 passed** across 5 independent workflows on `desktop-chrome` + `mobile-chrome`)
+- [x] Playwright E2E desktop + mobile verification (**12/12 passed** across 6 independent workflows on `desktop-chrome` + `mobile-chrome`)
 - [x] Isolated PostgreSQL 17 migration (`alembic upgrade head`) + `scripts/verify_postgres.py` (44 tables, FK, Decimal, concurrency, `pg_dump` -> `psql` restore)
 - [x] Fresh-checkout verification in `/tmp/impact-grid-fresh-audit`
 - [x] Secret scan, `docs/RESEARCH_PAPER.md`, `FINAL_RELEASE_REPORT.md`, `ml/datasets/manifest.json` SHA-256 verification, GitHub push & CI
