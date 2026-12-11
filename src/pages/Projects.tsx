@@ -11,8 +11,23 @@ import { ViewportModal } from "@/components/common/ViewportModal";
 import { toast } from "@/components/common/Toast";
 import { Plus, Search, FolderKanban, Trash2 } from "lucide-react";
 
+interface ProjectRow {
+  id: number;
+  name: string;
+  description?: string;
+  status: string;
+  team_size: number;
+  timeline_days?: number;
+  initial_duration?: number;
+  requirements_count?: number;
+  stage: string;
+  total_budget?: number;
+  budget?: number;
+  currency: string;
+}
+
 export default function Projects() {
-  const [projects, setProjects] = useState<any[]>([]);
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -33,7 +48,7 @@ export default function Projects() {
     setLoading(true);
     api
       .getProjects()
-      .then(setProjects)
+      .then((list) => setProjects(list as unknown as ProjectRow[]))
       .catch(() => toast.error("Failed to load projects"))
       .finally(() => setLoading(false));
   };
@@ -60,7 +75,7 @@ export default function Projects() {
       });
       loadProjects();
     } catch (err: unknown) {
-      toast.error(err.message);
+      toast.error((err as Error).message);
     }
   };
 
@@ -72,7 +87,7 @@ export default function Projects() {
       setDeleteId(null);
       loadProjects();
     } catch (err: unknown) {
-      toast.error(err.message);
+      toast.error((err as Error).message);
     }
   };
 

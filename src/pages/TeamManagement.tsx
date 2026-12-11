@@ -8,12 +8,34 @@ import { toast } from "@/components/common/Toast";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { ConfirmationModal } from "@/components/common/ConfirmationModal";
 import { Users, UserPlus, Trash2, Search } from "lucide-react";
+import { useAuthStore } from "@/stores/authStore";
+
+interface TeamProject {
+  id: number;
+  name: string;
+  members_count?: number;
+}
+
+interface TeamMemberRow {
+  id: number;
+  user_id: number;
+  full_name: string;
+  email: string;
+  role: string;
+}
+
+interface CandidateUser {
+  id: number;
+  full_name: string;
+  email: string;
+}
 
 export default function TeamManagement() {
-  const [projects, setProjects] = useState<any[]>([]);
-  const [selectedProject, setSelectedProject] = useState<unknown>(null);
-  const [members, setMembers] = useState<any[]>([]);
-  const [availableUsers, setAvailableUsers] = useState<any[]>([]);
+  const { user } = useAuthStore();
+  const [projects, setProjects] = useState<TeamProject[]>([]);
+  const [selectedProject, setSelectedProject] = useState<TeamProject | null>(null);
+  const [members, setMembers] = useState<TeamMemberRow[]>([]);
+  const [availableUsers, setAvailableUsers] = useState<CandidateUser[]>([]);
   const [search, setSearch] = useState("");
   const [addUserId, setAddUserId] = useState<number | null>(null);
   const [addRole, setAddRole] = useState("viewer");
@@ -23,18 +45,20 @@ export default function TeamManagement() {
   useEffect(() => {
     api
       .getProjects()
-      .then(setProjects)
+      .then((list) => setProjects(list as unknown as TeamProject[]))
       .catch(() => {});
   }, []);
 
-  const loadProject = async (p: unknown) => {
+  const loadProject = async (p: TeamProject) => {
     setSelectedProject(p);
     const [m, users] = await Promise.all([
       api.getProjectMembers(p.id),
-      api.getAdminUsers({ role: "client", limit: 100 }),
+      user?.role === "admin"
+        ? api.getAdminUsers({ role: "client", limit: 100 })
+        : Promise.resolve({ users: [] }),
     ]);
-    setMembers(m);
-    setAvailableUsers(users.users || []);
+    setMembers(m as unknown as TeamMemberRow[]);
+    setAvailableUsers((users.users || []) as CandidateUser[]);
   };
 
   const handleAdd = async () => {
@@ -48,20 +72,21 @@ export default function TeamManagement() {
       setShowAdd(false);
       loadProject(selectedProject);
     } catch (err: unknown) {
-      toast.error(err.message);
+      toast.error((err as Error).message);
     }
   };
 
   const handleRemove = async () => {
     if (!removeId || !selectedProject) return;
     const member = members.find((m) => m.id === removeId);
+    if (!member) return;
     try {
       await api.removeProjectMember(selectedProject.id, member.user_id);
       toast.success("Member removed");
       setRemoveId(null);
       loadProject(selectedProject);
     } catch (err: unknown) {
-      toast.error(err.message);
+      toast.error((err as Error).message);
     }
   };
 
@@ -133,7 +158,7 @@ export default function TeamManagement() {
                   No team members yet. Click "Assign Client" to get started.
                 </p>
               ) : (
-                members.map((m: unknown) => (
+                members.map((m) => (
                   <div
                     key={m.id}
                     className="flex items-center justify-between p-4 hover:bg-accent/30 transition-colors"

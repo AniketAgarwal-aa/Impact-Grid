@@ -1,0 +1,21 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1
+
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r backend/requirements.txt numpy scipy scikit-learn networkx fpdf2 openpyxl
+
+COPY backend ./backend
+COPY ml ./ml
+
+WORKDIR /app/backend
+EXPOSE 5000
+
+# Single-worker uvicorn preserves process-local WebSocket room state while DB-backed tickets & job locks protect restarts
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-5000} --workers 1"]

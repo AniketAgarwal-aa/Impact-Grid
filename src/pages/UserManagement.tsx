@@ -28,9 +28,19 @@ function RoleBadge({ role }: { role: string }) {
   );
 }
 
+interface ManagedUser {
+  id: number;
+  full_name: string;
+  email: string;
+  client_id?: string;
+  role: string;
+  is_verified: boolean;
+  is_active: boolean;
+}
+
 export default function UserManagement() {
 
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<ManagedUser[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -51,8 +61,8 @@ export default function UserManagement() {
     api
       .getAdminUsers({ page, search, role: roleFilter })
       .then((d) => {
-        setUsers(d.users);
-        setTotal(d.total);
+        setUsers((d.users || []) as ManagedUser[]);
+        setTotal(Number(d.total || 0));
       })
       .catch(() => {});
   };
@@ -71,7 +81,7 @@ export default function UserManagement() {
       setForm({ email: "", password: "", full_name: "", role: "client", designation: "", is_verified: true });
       load();
     } catch (err: unknown) {
-      toast.error(err.message);
+      toast.error((err as Error).message);
     }
   };
 
@@ -105,7 +115,7 @@ export default function UserManagement() {
       setDeleteEmail("");
       load();
     } catch (err: unknown) {
-      toast.error(err.message);
+      toast.error((err as Error).message);
     }
   };
 

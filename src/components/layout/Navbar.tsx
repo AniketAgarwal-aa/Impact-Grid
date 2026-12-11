@@ -1,18 +1,22 @@
 /**
- * Impact Grid - Navbar
+ * Impact Grid v6.0 - Responsive Navbar
  */
 import { useAuthStore } from "@/stores/authStore";
 import { useCurrencyStore, CurrencyCode } from "@/stores/currencyStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useNotificationStore } from "@/stores/notificationStore";
-import { Bell, Sun, Moon, ChevronDown } from "lucide-react";
+import { Bell, Sun, Moon, ChevronDown, Menu } from "lucide-react";
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/services/api";
 
 const CURRENCIES: CurrencyCode[] = ["INR", "USD"];
 
-export default function Navbar() {
+interface NavbarProps {
+  onOpenMobileNav?: () => void;
+}
+
+export default function Navbar({ onOpenMobileNav }: NavbarProps) {
   const { user } = useAuthStore();
   const { currency, setCurrency, symbol } = useCurrencyStore();
   const { theme, toggleTheme } = useThemeStore();
@@ -22,7 +26,7 @@ export default function Navbar() {
   useEffect(() => {
     api
       .getNotifications()
-      .then((data) => setItems(Array.isArray(data) ? data : []))
+      .then((data) => setItems(Array.isArray(data) ? (data as never[]) : []))
       .catch(() => {});
   }, [setItems]);
 
@@ -43,24 +47,31 @@ export default function Navbar() {
         : "bg-blue-500/10 text-blue-500";
 
   return (
-    <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b border-border bg-card/95 backdrop-blur-sm px-6 gap-4">
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-card/95 backdrop-blur-sm px-4 sm:px-6 gap-4">
       <div className="flex items-center gap-3">
-        <span
-          className={`rounded-full px-2.5 py-1 text-xs font-semibold ${roleBadgeClass}`}
-        >
+        {onOpenMobileNav && (
+          <button
+            onClick={onOpenMobileNav}
+            aria-label="Open navigation menu"
+            className="rounded-xl border border-border p-2 hover:bg-accent md:hidden"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+        )}
+        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${roleBadgeClass}`}>
           {roleLabel}
         </span>
         {user?.client_id && (
-          <span className="text-xs text-muted-foreground hidden sm:block">
-            {user.client_id}
-          </span>
+          <span className="text-xs text-muted-foreground hidden sm:block">{user.client_id}</span>
         )}
       </div>
 
-      <div className="relative z-50 flex items-center gap-2">
+      <div className="relative z-40 flex items-center gap-2">
         <div className="relative">
           <button
             onClick={() => setShowCurrency(!showCurrency)}
+            aria-label="Select currency"
+            aria-expanded={showCurrency}
             className="flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-sm font-medium hover:bg-accent transition-colors"
           >
             {symbol()} {currency}
@@ -68,10 +79,7 @@ export default function Navbar() {
           </button>
           {showCurrency && (
             <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setShowCurrency(false)}
-              />
+              <div className="fixed inset-0 z-40" onClick={() => setShowCurrency(false)} />
               <div className="absolute right-0 top-full z-50 mt-1 w-28 rounded-xl border border-border bg-card shadow-xl overflow-hidden">
                 {CURRENCIES.map((c) => (
                   <button
@@ -95,15 +103,12 @@ export default function Navbar() {
           className="rounded-xl border border-border p-2 hover:bg-accent transition-colors"
           aria-label="Toggle theme"
         >
-          {theme === "dark" ? (
-            <Sun className="h-4 w-4" />
-          ) : (
-            <Moon className="h-4 w-4" />
-          )}
+          {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
 
         <Link
           to="/notifications"
+          aria-label="Notifications"
           className="relative rounded-xl border border-border p-2 hover:bg-accent transition-colors"
         >
           <Bell className="h-4 w-4" />
@@ -116,6 +121,7 @@ export default function Navbar() {
 
         <Link
           to="/profile"
+          aria-label="User profile"
           className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 hover:bg-accent transition-colors"
         >
           <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary">

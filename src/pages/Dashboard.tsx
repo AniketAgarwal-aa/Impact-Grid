@@ -23,8 +23,8 @@ import "driver.js/dist/driver.css";
 export default function Dashboard() {
   const { user } = useAuthStore();
   const { format, convert, currency, fetchExchangeRate } = useCurrencyStore();
-  const [projects, setProjects] = useState<any[]>([]);
-  const [scenarios, setScenarios] = useState<any[]>([]);
+  const [projects, setProjects] = useState<Record<string, unknown>[]>([]);
+  const [scenarios, setScenarios] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,22 +38,27 @@ export default function Dashboard() {
       .finally(() => setLoading(false));
 
     // Onboarding Tour
-    const hasSeenTour = localStorage.getItem("impactsensei_tour_v5");
+    const hasSeenTour = localStorage.getItem("impact_grid_tour_v6");
+    let tourTimer: ReturnType<typeof setTimeout> | undefined;
     if (!hasSeenTour) {
-      setTimeout(() => {
+      tourTimer = setTimeout(() => {
+        if (!document.querySelector("#tour-stats")) return;
         const driverObj = driver({
           showProgress: true,
           steps: [
-            { popover: { title: 'Welcome to ImpactSensei v5.1', description: 'Let us show you around your new enterprise dashboard.' } },
-            { element: '#tour-stats', popover: { title: 'Dashboard Stats', description: 'Quickly see your active projects and saved scenarios.' } },
-            { element: '#tour-new-analysis', popover: { title: 'New Analysis', description: 'Start a new impact simulation here.' } },
-          ]
+            { popover: { title: "Welcome to Impact Grid v6.0", description: "Let us show you around your enterprise engineering impact workspace." } },
+            { element: "#tour-stats", popover: { title: "Dashboard Stats", description: "Quickly see your active projects and saved scenarios." } },
+            { element: "#tour-new-analysis", popover: { title: "New Analysis", description: "Start a new impact simulation here." } },
+          ],
         });
         driverObj.drive();
-        localStorage.setItem("impactsensei_tour_v5", "true");
+        localStorage.setItem("impact_grid_tour_v6", "true");
       }, 500);
     }
-  }, []);
+    return () => {
+      if (tourTimer) clearTimeout(tourTimer);
+    };
+  }, [fetchExchangeRate]);
 
   const activeProjects = projects.filter((p) => p.status === "active").length;
   const totalScenarios = scenarios.length;

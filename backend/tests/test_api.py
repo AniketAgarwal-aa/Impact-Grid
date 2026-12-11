@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
+
+from app.database import Base, SessionLocal, engine
 from app.main import app
-from app.database import Base, engine, SessionLocal
-from app.models import User, Company
 
 # Setup test DB
 Base.metadata.create_all(bind=engine)
@@ -32,10 +32,9 @@ def test_unauthorized_access():
     assert response.status_code == 401
     assert response.json()["detail"] == "Not authenticated"
 
-def test_currency_refresh():
+def test_currency_refresh_requires_auth():
     response = client.post("/api/currency/refresh")
-    assert response.status_code == 200
-    assert "success" in response.json()
+    assert response.status_code == 401
 
 def test_auth_login_invalid():
     response = client.post(

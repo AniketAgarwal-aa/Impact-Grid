@@ -1,13 +1,11 @@
 """
-Project Management Router
-Gantt charts, burndown, roadmap, SLA dashboard, satisfaction surveys.
+Project Management Router (v6.0)
+Gantt charts, burndown, roadmap, SLA dashboard, satisfaction surveys — all tenant-scoped.
 """
 
-import json
 from datetime import datetime, timedelta
-from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -19,16 +17,18 @@ from ..models import (
     Requirement,
     SatisfactionSurvey,
     SlaConfig,
-    Sprint,
     SprintTask,
     User,
+)
+from ..services.authz import (
+    assert_project_access,
+    assert_sprint_access,
+    get_accessible_project_ids,
 )
 from ..utils.audit import log_audit
 
 router = APIRouter(prefix="/api", tags=["Project Management"])
 
-
-# ── Gantt Chart ───────────────────────────────────────────────────────────────
 
 @router.get("/gantt/{project_id}")
 async def gantt_chart(
@@ -36,11 +36,7 @@ async def gantt_chart(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Return Gantt-compatible task list for a project."""
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(404, "Project not found")
-
+    project = assert_project_access(db, current_user, project_id)
     crs = (
         db.query(ChangeRequest)
         .join(Requirement, Requirement.id == ChangeRequest.requirement_id)
@@ -51,9 +47,7 @@ async def gantt_chart(
 
     tasks = []
     start_base = project.start_date or datetime.utcnow().date()
-
     for i, cr in enumerate(crs):
-        # Derive estimated duration from latest analysis
         analysis = (
             db.query(ImpactAnalysis)
             .filter(ImpactAnalysis.change_request_id == cr.id)
@@ -61,11 +55,9 @@ async def gantt_chart(
             .first()
         )
         duration = int(analysis.time_increase or 7) if analysis else 7
-        task_start = start_base + timedelta(days=i * 3)  # stagger for visibility
+        task_start = start_base + timedelta(days=i * 3)
         task_end = task_start + timedelta(days=max(1, duration))
-
         req = db.query(Requirement).filter(Requirement.id == cr.requirement_id).first()
-
         tasks.append({
             "id": str(cr.id),
             "name": cr.description[:60] + ("..." if len(cr.description) > 60 else ""),
@@ -89,15 +81,15 @@ async def gantt_chart(
         "project_id": project_id,
         "project_name": project.name,
         "start_date": start_base.isoformat(),
-        "end_date": (project.end_date or (start_base + timedelta(days=90))).isoformat()
-        if not project.end_date
-        else project.end_date.isoformat(),
+        "end_date": (
+            project.end_date.isoformat()
+            if project.end_date
+            else (start_base + timedelta(days=90)).isoformat()
+        ),
         "tasks": tasks,
         "total_tasks": len(tasks),
     }
 
-
-# ── Burndown Chart ────────────────────────────────────────────────────────────
 
 @router.get("/burndown/{sprint_id}")
 async def burndown_chart(
@@ -105,11 +97,7 @@ async def burndown_chart(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Sprint burndown: ideal vs actual remaining effort."""
-    sprint = db.query(Sprint).filter(Sprint.id == sprint_id).first()
-    if not sprint:
-        raise HTTPException(404, "Sprint not found")
-
+    sprint = assert_sprint_access(db, current_user, sprint_id)
     tasks = db.query(SprintTask).filter(SprintTask.sprint_id == sprint_id).all()
     if not tasks:
         return {"sprint_id": sprint_id, "sprint_name": sprint.name, "data": []}
@@ -119,21 +107,14 @@ async def burndown_chart(
     end = sprint.end_date or (start + timedelta(days=14))
     total_days = max(1, (end - start).days)
 
+    completed = sum(t.estimated_hours or 8 for t in tasks if t.status == "done")
+    fraction_done = min(1.0, completed / max(total_hours, 1))
+
     data = []
     for day_offset in range(total_days + 1):
         current_date = start + timedelta(days=day_offset)
         ideal_remaining = total_hours * (1 - day_offset / total_days)
-
-        # Actual: count completed task hours up to this date
-        completed = sum(
-            t.estimated_hours or 8
-            for t in tasks
-            if t.status == "done"
-        )
-        # Distribute completion evenly if no per-task dates
-        fraction_done = min(1.0, completed / max(total_hours, 1))
         actual_remaining = total_hours * (1 - fraction_done * (day_offset / total_days))
-
         data.append({
             "date": current_date.isoformat(),
             "day": day_offset,
@@ -154,51 +135,41 @@ async def burndown_chart(
     }
 
 
-# ── Roadmap ────────────────────────────────────────────────────────────────────
-
 @router.get("/roadmap/{company_id}")
 async def roadmap(
     company_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Quarterly roadmap for a company."""
+    if current_user.role != "admin" and current_user.company_id != company_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
     projects = (
         db.query(Project)
         .filter(Project.company_id == company_id)
         .order_by(Project.start_date)
         .all()
     )
-
     now = datetime.utcnow().date()
     quarters: dict[str, list[dict]] = {}
 
     for p in projects:
         start = p.start_date or now
-        # Assign to quarter
         q_num = (start.month - 1) // 3 + 1
         q_key = f"Q{q_num} {start.year}"
 
-        # Progress: approved CRs / total CRs
-        reqs = db.query(Requirement).filter(Requirement.project_id == p.id).all()
-        req_ids = [r.id for r in reqs]
+        req_ids = [r.id for r in db.query(Requirement.id).filter(Requirement.project_id == p.id).all()]
         total_crs = (
-            db.query(ChangeRequest)
-            .filter(ChangeRequest.requirement_id.in_(req_ids))
-            .count()
+            db.query(ChangeRequest).filter(ChangeRequest.requirement_id.in_(req_ids)).count()
             if req_ids else 0
         )
         approved_crs = (
             db.query(ChangeRequest)
-            .filter(
-                ChangeRequest.requirement_id.in_(req_ids),
-                ChangeRequest.status == "approved",
-            )
+            .filter(ChangeRequest.requirement_id.in_(req_ids), ChangeRequest.status == "approved")
             .count()
             if req_ids else 0
         )
         progress = round(approved_crs / max(total_crs, 1) * 100)
-
         quarters.setdefault(q_key, []).append({
             "project_id": p.id,
             "project_name": p.name,
@@ -221,56 +192,40 @@ async def roadmap(
     }
 
 
-# ── SLA Dashboard ──────────────────────────────────────────────────────────────
-
 @router.get("/sla/dashboard")
 async def sla_dashboard(
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
-    """SLA monitoring: overdue approvals and configured SLAs."""
     now = datetime.utcnow()
+    sla_defaults = {"low": 72, "medium": 48, "high": 24, "critical": 8}
 
-    # Default SLA thresholds if not configured: low=72h, medium=48h, high=24h, critical=8h
-    sla_defaults = {
-        "low": 72,
-        "medium": 48,
-        "high": 24,
-        "critical": 8,
-    }
-
-    # Get configured SLAs for admin's company (or all for admin)
     if current_user.company_id:
-        sla_configs = (
-            db.query(SlaConfig)
-            .filter(SlaConfig.company_id == current_user.company_id)
-            .all()
-        )
+        sla_configs = db.query(SlaConfig).filter(SlaConfig.company_id == current_user.company_id).all()
         sla_map = {s.risk_level: s.max_approval_hours for s in sla_configs} or sla_defaults
     else:
         sla_map = sla_defaults
 
-    # Pending change requests
-    query = db.query(ChangeRequest).filter(
-        ChangeRequest.status.in_(["submitted", "under_review"])
+    accessible_pids = get_accessible_project_ids(db, current_user)
+    query = (
+        db.query(ChangeRequest)
+        .join(Requirement, Requirement.id == ChangeRequest.requirement_id)
+        .filter(ChangeRequest.status.in_(["submitted", "under_review"]))
     )
-    if current_user.role == "project_manager" and current_user.company_id:
-        # Only show CRs from their company
-        project_ids = [
-            p.id for p in db.query(Project).filter(
-                Project.company_id == current_user.company_id
-            ).all()
-        ]
-        req_ids = [
-            r.id for r in db.query(Requirement).filter(
-                Requirement.project_id.in_(project_ids)
-            ).all()
-        ] if project_ids else []
-        if req_ids:
-            query = query.filter(ChangeRequest.requirement_id.in_(req_ids))
+    if accessible_pids is not None:
+        if not accessible_pids:
+            return {
+                "sla_configs": sla_map,
+                "total_pending": 0,
+                "overdue_count": 0,
+                "on_time_count": 0,
+                "overdue": [],
+                "on_time": [],
+                "compliance_rate": 100.0,
+            }
+        query = query.filter(Requirement.project_id.in_(accessible_pids))
 
     pending_crs = query.all()
-
     overdue = []
     on_time = []
 
@@ -279,8 +234,6 @@ async def sla_dashboard(
         if not submitted:
             continue
         hours_elapsed = (now - submitted).total_seconds() / 3600
-
-        # Determine risk level from latest analysis
         analysis = (
             db.query(ImpactAnalysis)
             .filter(ImpactAnalysis.change_request_id == cr.id)
@@ -289,7 +242,6 @@ async def sla_dashboard(
         )
         risk_level = (analysis.risk_level or "medium").lower() if analysis else "medium"
         sla_hours = sla_map.get(risk_level, 48)
-
         entry = {
             "cr_id": cr.id,
             "description": cr.description[:80],
@@ -302,7 +254,6 @@ async def sla_dashboard(
             "submitted_at": submitted.isoformat(),
             "overdue": hours_elapsed > sla_hours,
         }
-
         if hours_elapsed > sla_hours:
             overdue.append(entry)
         else:
@@ -315,21 +266,21 @@ async def sla_dashboard(
         "on_time_count": len(on_time),
         "overdue": sorted(overdue, key=lambda x: x["hours_elapsed"], reverse=True),
         "on_time": sorted(on_time, key=lambda x: x["hours_remaining"]),
-        "compliance_rate": round(
-            len(on_time) / max(len(pending_crs), 1) * 100, 1
-        ),
+        "compliance_rate": round(len(on_time) / max(len(pending_crs), 1) * 100, 1) if pending_crs else 100.0,
     }
 
-
-# ── SLA Config CRUD ───────────────────────────────────────────────────────────
 
 @router.get("/sla/config")
 async def get_sla_configs(
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
-    company_id = current_user.company_id or 0
-    configs = db.query(SlaConfig).filter(SlaConfig.company_id == company_id).all()
+    q = db.query(SlaConfig)
+    if current_user.company_id is not None:
+        q = q.filter(SlaConfig.company_id == current_user.company_id)
+    else:
+        q = q.filter(SlaConfig.company_id.is_(None))
+    configs = q.all()
     return [
         {
             "id": c.id,
@@ -347,32 +298,35 @@ async def create_sla_config(
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
-    company_id = current_user.company_id or 0
-    # Upsert
-    existing = (
-        db.query(SlaConfig)
-        .filter(
-            SlaConfig.company_id == company_id,
-            SlaConfig.risk_level == data.get("risk_level"),
-        )
-        .first()
-    )
+    risk_level = (data.get("risk_level") or "medium").lower()
+    if risk_level not in ("low", "medium", "high", "critical"):
+        raise HTTPException(400, "Invalid risk_level")
+    max_hours = int(data.get("max_approval_hours", 48))
+    if max_hours < 1:
+        raise HTTPException(400, "max_approval_hours must be >= 1")
+
+    q = db.query(SlaConfig).filter(SlaConfig.risk_level == risk_level)
+    if current_user.company_id is not None:
+        q = q.filter(SlaConfig.company_id == current_user.company_id)
+    else:
+        q = q.filter(SlaConfig.company_id.is_(None))
+    existing = q.first()
+
     if existing:
-        existing.max_approval_hours = data.get("max_approval_hours", 48)
+        existing.max_approval_hours = max_hours
         existing.escalation_role = data.get("escalation_role", "admin")
     else:
-        config = SlaConfig(
-            company_id=company_id,
-            risk_level=data.get("risk_level", "medium"),
-            max_approval_hours=data.get("max_approval_hours", 48),
-            escalation_role=data.get("escalation_role", "admin"),
+        db.add(
+            SlaConfig(
+                company_id=current_user.company_id,
+                risk_level=risk_level,
+                max_approval_hours=max_hours,
+                escalation_role=data.get("escalation_role", "admin"),
+            )
         )
-        db.add(config)
     db.commit()
     return {"message": "SLA config saved"}
 
-
-# ── Satisfaction Surveys ───────────────────────────────────────────────────────
 
 @router.get("/satisfaction/{project_id}")
 async def get_satisfaction_surveys(
@@ -380,6 +334,7 @@ async def get_satisfaction_surveys(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_project_access(db, current_user, project_id)
     surveys = (
         db.query(SatisfactionSurvey)
         .filter(SatisfactionSurvey.project_id == project_id)
@@ -391,8 +346,6 @@ async def get_satisfaction_surveys(
 
     ratings = [s.rating for s in surveys]
     avg_rating = sum(ratings) / len(ratings)
-
-    # NPS: promoters(5) - detractors(1,2)
     promoters = sum(1 for r in ratings if r >= 5)
     detractors = sum(1 for r in ratings if r <= 2)
     nps = round((promoters - detractors) / len(ratings) * 100)
@@ -422,8 +375,9 @@ async def submit_satisfaction_survey(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_project_access(db, current_user, project_id)
     rating = data.get("rating")
-    if not rating or rating not in range(1, 6):
+    if not isinstance(rating, int) or rating not in range(1, 6):
         raise HTTPException(400, "Rating must be 1–5")
 
     survey = SatisfactionSurvey(

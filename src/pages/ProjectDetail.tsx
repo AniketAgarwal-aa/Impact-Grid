@@ -19,6 +19,7 @@ import {
   FileText, TrendingUp, AlertTriangle, Activity,
 } from "lucide-react";
 import DiscussionThread from "@/components/discussions/DiscussionThread";
+import { ProjectEngineeringInsights } from "@/components/projects/ProjectEngineeringInsights";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell, Legend,
@@ -77,7 +78,50 @@ function ChartCard({
   );
 }
 
-function RequirementMiniCharts({ crs }: { crs: any[] }) {
+interface ProjectMemberDetail {
+  id: number;
+  full_name: string;
+  role: string;
+}
+
+interface ProjectRequirementDetail {
+  id: number;
+  title: string;
+  description?: string;
+  complexity: string;
+  priority: string;
+}
+
+interface ProjectDetailRecord {
+  id: number;
+  name: string;
+  description?: string;
+  status: string;
+  stage: string;
+  priority: string;
+  team_size: number;
+  currency: string;
+  total_budget?: number;
+  budget?: number;
+  timeline_days?: number;
+  initial_duration?: number;
+  actual_cost?: number;
+  members: ProjectMemberDetail[];
+  requirements: ProjectRequirementDetail[];
+}
+
+interface ProjectCRDetail {
+  id: number;
+  requirement_id: number;
+  analysis_id?: number;
+  description: string;
+  status: string;
+  priority: string;
+  change_type?: string;
+  submitted_at?: string;
+}
+
+function RequirementMiniCharts({ crs }: { crs: ProjectCRDetail[] }) {
   if (!crs.length) return null;
   const statusData = toChartData(groupBy(crs, "status"));
   const priorityData = toChartData(groupBy(crs, "priority"));
@@ -124,9 +168,9 @@ export default function ProjectDetail() {
   const navigate = useNavigate();
   const { format, convert } = useCurrencyStore();
 
-  const [project, setProject] = useState<any>(null);
+  const [project, setProject] = useState<ProjectDetailRecord | null>(null);
   const [loading, setLoading] = useState(true);
-  const [allCRs, setAllCRs] = useState<any[]>([]);
+  const [allCRs, setAllCRs] = useState<ProjectCRDetail[]>([]);
   const [analyses, setAnalyses] = useState<AnalysisLike[]>([]);
   const [analysisByCrId, setAnalysisByCrId] = useState<Record<number, AnalysisLike>>({});
   const [expandedReqs, setExpandedReqs] = useState<Set<number>>(new Set());
@@ -143,18 +187,18 @@ export default function ProjectDetail() {
     if (!id) return;
     setLoading(true);
     try {
-      const proj = await api.getProject(parseInt(id)) as any;
+      const proj = (await api.getProject(parseInt(id))) as unknown as ProjectDetailRecord;
       setProject(proj);
 
-      const reqIds = new Set((proj.requirements || []).map((r: any) => r.id));
-      const allFetched = await api.getChangeRequests({ project_id: parseInt(id) });
-      const projectCRs = allFetched.filter((cr: any) => reqIds.has(cr.requirement_id));
+      const reqIds = new Set((proj.requirements || []).map((r) => r.id));
+      const allFetched = (await api.getChangeRequests({ project_id: parseInt(id) })) as unknown as ProjectCRDetail[];
+      const projectCRs = allFetched.filter((cr) => reqIds.has(cr.requirement_id));
       setAllCRs(projectCRs);
 
-      const analyzedCRs = projectCRs.filter((cr: any) => cr.analysis_id);
+      const analyzedCRs = projectCRs.filter((cr) => Boolean(cr.analysis_id));
       const pairs = await Promise.all(
-        analyzedCRs.map(async (cr: any) => {
-          const a = await api.getAnalysis(cr.analysis_id).catch(() => null) as AnalysisLike | null;
+        analyzedCRs.map(async (cr) => {
+          const a = (await api.getAnalysis(cr.analysis_id!).catch(() => null)) as AnalysisLike | null;
           return a ? { crId: cr.id, analysis: { ...a, change_description: cr.description } } : null;
         }),
       );
@@ -164,7 +208,7 @@ export default function ProjectDetail() {
       valid.forEach((p) => { map[p.crId] = p.analysis; });
       setAnalysisByCrId(map);
 
-      setExpandedReqs(new Set((proj.requirements || []).map((r: any) => r.id)));
+      setExpandedReqs(new Set((proj.requirements || []).map((r) => r.id)));
     } catch {
       toast.error("Failed to load project");
     } finally {
@@ -184,8 +228,8 @@ export default function ProjectDetail() {
       setShowAddReq(false);
       setReqForm({ title: "", description: "", complexity: "medium", priority: "medium" });
       load();
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err: unknown) {
+      toast.error((err as Error).message);
     }
   };
 
@@ -195,15 +239,19 @@ export default function ProjectDetail() {
       await api.deleteRequirement(rid);
       toast.success("Deleted");
       load();
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch (err: unknown) {
+      toast.error((err as Error).message);
     }
   };
 
   const toggleReq = (rid: number) => {
     setExpandedReqs((prev) => {
       const next = new Set(prev);
-      next.has(rid) ? next.delete(rid) : next.add(rid);
+      if (next.has(rid)) {
+        next.delete(rid);
+      } else {
+        next.add(rid);
+      }
       return next;
     });
   };
@@ -588,8 +636,8 @@ export default function ProjectDetail() {
             {hasAnalysisCharts && (
               <ChartCard title="Quality Metrics" icon={CheckCircle} color="text-emerald-500">
                 <QualityMetricsCards
-                  qualityImpact={Math.round(analyses.reduce((s, a) => s + ((a as any).quality_impact || a.risk_breakdown?.quality || 0), 0) / analyses.length)}
-                  maintainabilityImpact={Math.round(analyses.reduce((s, a) => s + ((a as any).maintainability_impact || 0), 0) / analyses.length)}
+                  qualityImpact={Math.round(analyses.reduce((s, a) => s + ((a as { quality_impact?: number }).quality_impact || a.risk_breakdown?.quality || 0), 0) / analyses.length)}
+                  maintainabilityImpact={Math.round(analyses.reduce((s, a) => s + ((a as { maintainability_impact?: number }).maintainability_impact || 0), 0) / analyses.length)}
                 />
               </ChartCard>
             )}
@@ -604,7 +652,7 @@ export default function ProjectDetail() {
             <Users className="h-4 w-4 text-primary" /> Team Members
           </h2>
           <div className="flex flex-wrap gap-2">
-            {project.members.map((m: any) => (
+            {project.members.map((m) => (
               <div key={m.id} className="flex items-center gap-2 rounded-xl bg-accent/50 px-3 py-2">
                 <div className="h-7 w-7 rounded-full bg-primary/20 text-primary flex items-center justify-center text-xs font-bold">
                   {m.full_name?.charAt(0)}
@@ -648,7 +696,7 @@ export default function ProjectDetail() {
           </div>
         ) : (
           <div className="divide-y divide-border">
-            {project.requirements.map((req: any) => {
+            {project.requirements.map((req) => {
               const reqCRs       = allCRs.filter((c) => c.requirement_id === req.id);
               const isOpen       = expandedReqs.has(req.id);
               const reqAnalyses  = reqCRs.filter((c) => analysisByCrId[c.id]).map((c) => analysisByCrId[c.id]);
@@ -710,7 +758,7 @@ export default function ProjectDetail() {
                             )}
                           </div>
                         ) : (
-                          reqCRs.map((cr: any) => {
+                          reqCRs.map((cr) => {
                             const crAnalysis = analysisByCrId[cr.id];
                             const isCrOpen   = expandedCrId === cr.id;
                             return (
@@ -852,6 +900,15 @@ export default function ProjectDetail() {
           </div>
         </form>
       </ViewportModal>
+
+      <ProjectEngineeringInsights
+        projectId={parseInt(id!)}
+        projectCurrency={project.currency || "INR"}
+        requirements={project.requirements || []}
+        changeRequests={allCRs}
+        canManage={!isClient}
+        onUpdated={load}
+      />
 
       <DiscussionThread entityType="project" entityId={parseInt(id!)} title="Project Discussion" />
     </div>

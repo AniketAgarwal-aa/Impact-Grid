@@ -1,0 +1,62 @@
+{
+  "dataset_version": "1.0.0",
+  "generated_at": "2026-12-05T16:35:01.981769+00:00",
+  "datasets": [
+    {
+      "name": "effort_cocomo_nasa_observed",
+      "path": "ml/datasets/processed/effort_cocomo_nasa_observed.csv",
+      "raw_rows": 156,
+      "deduped_rows": 156,
+      "duplicates_removed": 0,
+      "is_synthetic": false,
+      "provenance": "PROMISE Software Engineering Repository (COCOMO81 + NASA93)",
+      "sha256": "ddb0c70fce61d3034baf64ff6a47db4828625b9973f5a7ec0bf0e71cf648c405"
+    },
+    {
+      "name": "effort_desharnais_observed",
+      "path": "ml/datasets/processed/effort_desharnais_observed.csv",
+      "raw_rows": 81,
+      "cleaned_rows": 77,
+      "dropped_missing": 4,
+      "is_synthetic": false,
+      "provenance": "PROMISE Software Engineering Repository (Desharnais, 1989)",
+      "sha256": "61e4aae00f49d5d88becb67a1ac5ed2bba0c8917011a2e25f86efecd178a34aa"
+    },
+    {
+      "name": "risk_defects_jm1_observed",
+      "path": "ml/datasets/processed/risk_defects_jm1_observed.csv",
+      "raw_rows": 10885,
+      "cleaned_deduped_rows": 8907,
+      "dropped_missing_or_nan": 5,
+      "duplicates_removed": 1973,
+      "positive_defect_rate": 0.225,
+      "is_synthetic": false,
+      "provenance": "PROMISE NASA Metrics Data Program (JM1)",
+      "sha256": "d2f1ab99abcd93422b46f9d623c4bada6c1b25e9d1b450b150996e5ce877cc3e"
+    },
+    {
+      "name": "impact_grid_synthetic_benchmark",
+      "path": "ml/datasets/processed/impact_grid_synthetic_benchmark.csv",
+      "rows": 250,
+      "is_synthetic": true,
+      "provenance": "Synthetic scenario stress-test generator (seed=42); NOT real-world observations",
+      "sha256": "a8af1b7864d2626d793413397d0a1146ce734cbe788d18fb51ccd2d6573429bf"
+    },
+    {
+      "name": "impact_grid_cochange_observed",
+      "path": "ml/datasets/processed/impact_grid_cochange_observed.csv",
+      "rows": 31,
+      "is_synthetic": false,
+      "provenance": "Impact Grid project-owned git commit history (MIT)",
+      "sha256": "be813f406b30e92de4acd494242267dda3b1659df1ab8550eeb3559d744f4b9e"
+    },
+    {
+      "name": "multi_repo_cochange_observed",
+      "path": "ml/datasets/processed/multi_repo_cochange_observed.csv",
+      "rows": 387,
+      "is_synthetic": false,
+      "provenance": "Blobless commit metadata (--no-merges) from Impact-Grid (MIT), pallets/click (BSD-3-Clause), fastapi/fastapi (MIT), and encode/httpx (BSD-3-Clause)",
+      "sha256": "e57895758b9b88f5ed0f630605d3405551141eb6a4696cfeb5977f1eaa06ff06"
+    }
+  ]
+}

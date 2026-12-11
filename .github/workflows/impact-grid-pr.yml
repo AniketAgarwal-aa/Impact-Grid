@@ -1,0 +1,26 @@
+name: Impact Grid PR Analysis (Optional)
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: "Impact Grid Project ID"
+        required: true
+      pr_number:
+        description: "GitHub Pull Request Number"
+        required: true
+
+jobs:
+  analyze-pr:
+    runs-on: ubuntu-latest
+    if: vars.IMPACT_GRID_API_URL != ''
+    steps:
+      - name: Trigger Impact Grid PR Analysis
+        env:
+          API_URL: ${{ vars.IMPACT_GRID_API_URL }}
+          API_TOKEN: ${{ secrets.IMPACT_GRID_API_TOKEN }}
+        run: |
+          curl -sf -X POST "${API_URL}/api/repo-intel/github/${{ inputs.project_id }}/analyze-pr" \
+            -H "Authorization: Bearer ${API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{"pr_number": ${{ inputs.pr_number }}}'

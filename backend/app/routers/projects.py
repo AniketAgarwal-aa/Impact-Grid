@@ -1,18 +1,19 @@
 """
-ImpactSensei v5.0 - Projects Router
-Scoped by role: admin=all, PM=company, client=assigned
+Impact Grid v6.0 - Projects Router
+Scoped by role: admin=all, PM=company, client=assigned/linked
 """
 
-import json
+import secrets
+import string
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
+from ..auth import generate_verification_token, hash_password
 from ..database import get_db
 from ..dependencies import get_current_user, require_pm_or_admin
-from ..auth import generate_verification_token, hash_password
 from ..models import (
     ChangeRequest,
     ImpactAnalysis,
@@ -23,8 +24,14 @@ from ..models import (
     User,
 )
 from ..schemas import ProjectClientCreate, ProjectCreate, ProjectMemberAdd, ProjectUpdate
-from ..utils.email import send_verification_email, _send
+from ..services.authz import (
+    assert_project_access,
+    assert_project_manage,
+    get_accessible_project_ids,
+)
 from ..utils.audit import log_audit
+from ..utils.email import _send, send_verification_email
+from ..websocket_manager import manager
 
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
 
@@ -46,24 +53,26 @@ def _next_client_id(db: Session) -> str:
     return f"CLT-{num}"
 
 
-def _project_budget_fields(p):
+def _project_budget_fields(p: Project) -> tuple[float, int]:
     total_budget = float(p.budget or 0) or float(p.cost_per_day or 0) * max(1, p.initial_duration or 30)
     timeline_days = max(1, p.initial_duration or 30)
     return total_budget, timeline_days
 
 
-def _project_list_entry(p, db, current_user_currency="INR"):
+def _project_list_entry(p: Project, db: Session) -> dict:
     req_count = (
         db.query(func.count(Requirement.id))
         .filter(Requirement.project_id == p.id)
         .scalar()
+        or 0
     )
     member_count = (
         db.query(func.count(ProjectAssignment.id))
         .filter(ProjectAssignment.project_id == p.id)
         .scalar()
+        or 0
     )
-    owner = db.query(User).filter(User.id == p.owner_id).first()
+    owner = db.query(User).filter(User.id == p.owner_id).first() if p.owner_id else None
     total_budget, timeline_days = _project_budget_fields(p)
     return {
         "id": p.id,
@@ -82,6 +91,7 @@ def _project_list_entry(p, db, current_user_currency="INR"):
         "owner_name": owner.full_name if owner else None,
         "company_id": p.company_id,
         "budget": total_budget,
+        "actual_cost": float(p.actual_cost or 0),
         "start_date": str(p.start_date) if p.start_date else None,
         "end_date": str(p.end_date) if p.end_date else None,
         "requirements_count": req_count,
@@ -94,27 +104,20 @@ def _project_list_entry(p, db, current_user_currency="INR"):
 @router.get("")
 async def list_projects(
     status: str = Query(""),
+    search: str = Query(""),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if current_user.role == "admin":
-        query = db.query(Project)
-    elif current_user.role == "project_manager":
-        query = db.query(Project).filter(Project.company_id == current_user.company_id)
-    else:
-        # client: only assigned projects
-        assigned_ids = [
-            a.project_id
-            for a in db.query(ProjectAssignment)
-            .filter(ProjectAssignment.user_id == current_user.id)
-            .all()
-        ]
-        if not assigned_ids:
+    accessible_ids = get_accessible_project_ids(db, current_user)
+    query = db.query(Project)
+    if accessible_ids is not None:
+        if not accessible_ids:
             return []
-        query = db.query(Project).filter(Project.id.in_(assigned_ids))
-
+        query = query.filter(Project.id.in_(accessible_ids))
     if status:
         query = query.filter(Project.status == status)
+    if search:
+        query = query.filter(Project.name.ilike(f"%{search}%"))
     projects = query.order_by(desc(Project.updated_at)).all()
     return [_project_list_entry(p, db) for p in projects]
 
@@ -126,7 +129,7 @@ async def create_project(
     db: Session = Depends(get_db),
 ):
     project = Project(
-        name=data.name,
+        name=data.name.strip(),
         description=data.description,
         team_size=data.team_size,
         budget=data.total_budget,
@@ -143,7 +146,7 @@ async def create_project(
     db.add(project)
     db.commit()
     db.refresh(project)
-    # Auto-assign owner as lead
+
     db.add(
         ProjectAssignment(
             project_id=project.id,
@@ -159,6 +162,7 @@ async def create_project(
         "CREATE",
         "project",
         project.id,
+        company_id=project.company_id,
         new_values={"name": data.name},
     )
     return {"id": project.id, "message": "Project created"}
@@ -170,26 +174,7 @@ async def get_project(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-
-    # Access check
-    if current_user.role == "client":
-        assigned = (
-            db.query(ProjectAssignment)
-            .filter(
-                ProjectAssignment.project_id == project_id,
-                ProjectAssignment.user_id == current_user.id,
-            )
-            .first()
-        )
-        if not assigned:
-            raise HTTPException(status_code=403, detail="Access denied")
-    elif current_user.role == "project_manager":
-        if project.company_id != current_user.company_id:
-            raise HTTPException(status_code=403, detail="Access denied")
-
+    project = assert_project_access(db, current_user, project_id)
     requirements = (
         db.query(Requirement).filter(Requirement.project_id == project_id).all()
     )
@@ -198,8 +183,6 @@ async def get_project(
         .filter(ProjectAssignment.project_id == project_id)
         .all()
     )
-    owner = db.query(User).filter(User.id == project.owner_id).first()
-
     member_list = []
     for a in assignments:
         u = db.query(User).filter(User.id == a.user_id).first()
@@ -221,12 +204,14 @@ async def get_project(
         "requirements": [
             {
                 "id": r.id,
+                "project_id": r.project_id,
                 "title": r.title,
                 "description": r.description,
                 "complexity": r.complexity,
                 "priority": r.priority,
                 "status": r.status,
                 "category": r.category,
+                "estimated_hours": r.estimated_hours,
                 "created_at": r.created_at,
             }
             for r in requirements
@@ -242,20 +227,11 @@ async def update_project(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-    if current_user.role == "client":
-        raise HTTPException(status_code=403, detail="Clients cannot update projects")
-    if (
-        current_user.role == "project_manager"
-        and project.company_id != current_user.company_id
-    ):
-        raise HTTPException(status_code=403, detail="Access denied")
+    project = assert_project_manage(db, current_user, project_id)
     for k, v in data.model_dump(exclude_unset=True).items():
         if k == "total_budget":
             project.budget = v
-            project.cost_per_day = round(v / max(1, project.initial_duration or 1), 2)
+            project.cost_per_day = round(float(v) / max(1, project.initial_duration or 1), 2)
         elif k == "timeline_days":
             project.initial_duration = v
             budget = float(project.budget or 0) or float(project.cost_per_day or 0) * max(1, v)
@@ -264,7 +240,7 @@ async def update_project(
             setattr(project, k, v)
     project.updated_at = datetime.utcnow()
     db.commit()
-    log_audit(db, current_user.id, "UPDATE", "project", project_id)
+    log_audit(db, current_user.id, "UPDATE", "project", project_id, company_id=project.company_id)
     return {"message": "Project updated"}
 
 
@@ -280,7 +256,7 @@ async def delete_project(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     log_audit(
-        db, current_user.id, "DELETE", "project", project_id, details=project.name
+        db, current_user.id, "DELETE", "project", project_id, company_id=project.company_id, details=project.name
     )
     db.delete(project)
     db.commit()
@@ -293,6 +269,7 @@ async def list_members(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_project_access(db, current_user, project_id)
     assignments = (
         db.query(ProjectAssignment)
         .filter(ProjectAssignment.project_id == project_id)
@@ -322,9 +299,12 @@ async def add_member(
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
+    project = assert_project_manage(db, current_user, project_id)
     user = db.query(User).filter(User.id == data.user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if current_user.role != "admin" and user.company_id not in (None, project.company_id):
+        raise HTTPException(status_code=403, detail="Cannot assign user from another company")
     existing = (
         db.query(ProjectAssignment)
         .filter(
@@ -350,6 +330,7 @@ async def add_member(
         "CREATE",
         "project_assignment",
         project_id,
+        company_id=project.company_id,
         details=f"Added {user.email}",
     )
     return {"message": "Member added"}
@@ -362,6 +343,7 @@ async def remove_member(
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
+    project = assert_project_manage(db, current_user, project_id)
     a = (
         db.query(ProjectAssignment)
         .filter(
@@ -374,6 +356,8 @@ async def remove_member(
         raise HTTPException(status_code=404, detail="Member not found")
     db.delete(a)
     db.commit()
+    manager.revoke_room_access(user_id, f"project:{project_id}")
+    log_audit(db, current_user.id, "DELETE", "project_assignment", project_id, company_id=project.company_id)
     return {"message": "Member removed"}
 
 
@@ -384,26 +368,21 @@ async def link_client(
     current_user: User = Depends(require_pm_or_admin),
     db: Session = Depends(get_db),
 ):
-    """PM creates client account and links to project."""
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-
-    import secrets
-    import string
-
+    """PM creates or links client account to project."""
+    project = assert_project_manage(db, current_user, project_id)
+    email_norm = data.email.strip().lower()
     verification_token = generate_verification_token()
-    user = db.query(User).filter(User.email == data.email).first()
+    user = db.query(User).filter(User.email == email_norm).first()
     temp_password: str | None = None
     if not user:
         temp_password = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(12))
         user = User(
-            email=data.email,
-            original_email=data.email,
+            email=email_norm,
+            original_email=email_norm,
             password_hash=hash_password(temp_password),
-            full_name=data.full_name,
+            full_name=data.full_name.strip(),
             role="client",
-            company_id=current_user.company_id,
+            company_id=project.company_id or current_user.company_id,
             client_id=_next_client_id(db),
             is_verified=False,
             is_active=True,
@@ -412,39 +391,24 @@ async def link_client(
         )
         db.add(user)
         db.flush()
-        send_verification_email(data.email, verification_token)
+        send_verification_email(email_norm, verification_token)
     elif user.role != "client":
         raise HTTPException(status_code=400, detail="Email belongs to a non-client user")
+    elif current_user.role != "admin" and user.company_id not in (None, project.company_id):
+        raise HTTPException(status_code=403, detail="Client belongs to another company")
     elif not user.client_id:
         user.client_id = _next_client_id(db)
 
-    existing = (
-        db.query(ProjectClient)
-        .filter(ProjectClient.project_id == project_id, ProjectClient.client_id == user.id)
-        .first()
-    )
-    if not existing:
-        db.add(
-            ProjectClient(
-                project_id=project_id,
-                client_id=user.id,
-                linked_by=current_user.id,
-            )
-        )
-    existing_assign = (
-        db.query(ProjectAssignment)
-        .filter(ProjectAssignment.project_id == project_id, ProjectAssignment.user_id == user.id)
-        .first()
-    )
-    if not existing_assign:
-        db.add(
-            ProjectAssignment(
-                project_id=project_id,
-                user_id=user.id,
-                role="client",
-                assigned_by=current_user.id,
-            )
-        )
+    if not db.query(ProjectClient).filter(
+        ProjectClient.project_id == project_id, ProjectClient.client_id == user.id
+    ).first():
+        db.add(ProjectClient(project_id=project_id, client_id=user.id, linked_by=current_user.id))
+
+    if not db.query(ProjectAssignment).filter(
+        ProjectAssignment.project_id == project_id, ProjectAssignment.user_id == user.id
+    ).first():
+        db.add(ProjectAssignment(project_id=project_id, user_id=user.id, role="client", assigned_by=current_user.id))
+
     db.commit()
 
     body = (
@@ -453,12 +417,11 @@ async def link_client(
         f"<p><strong>Project:</strong> {project.name}</p>"
     )
     if temp_password:
-        body += f"<p><strong>Temporary password:</strong> {temp_password}</p>"
-        body += "<p>Verify your email with the 6-digit OTP, then log in and change your password.</p>"
+        body += "<p>A temporary password has been generated. Verify your email with the 6-digit OTP and reset/change your password upon first sign-in.</p>"
     else:
         body += "<p>You have been linked to this project. Log in to view it.</p>"
-    _send(data.email, f"Welcome to {project.name} — Impact Grid", body)
-    log_audit(db, current_user.id, "CREATE", "project_client", project_id, details=data.email)
+    _send(email_norm, f"Welcome to {project.name} — Impact Grid", body, redact_log_token=True)
+    log_audit(db, current_user.id, "CREATE", "project_client", project_id, company_id=project.company_id, details=email_norm)
     return {
         "message": "Client linked to project",
         "client_id": user.client_id,
@@ -472,10 +435,12 @@ async def project_analytics(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_project_access(db, current_user, project_id)
     req_count = (
         db.query(func.count(Requirement.id))
         .filter(Requirement.project_id == project_id)
         .scalar()
+        or 0
     )
     req_ids = [
         r.id

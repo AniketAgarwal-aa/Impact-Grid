@@ -4,7 +4,7 @@ import { api } from "@/services/api";
 import { toast } from "@/components/common/Toast";
 
 export default function SecuritySettings() {
-  const [ips, setIps] = useState<any[]>([]);
+  const [ips, setIps] = useState<Record<string, unknown>[]>([]);
   const [ipForm, setIpForm] = useState({ ip_range: "", description: "" });
   const [encStatus, setEncStatus] = useState<unknown>(null);
 

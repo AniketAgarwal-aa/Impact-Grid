@@ -13,13 +13,34 @@ const MODULES = [
   "Notification", "Payment", "Security", "Infrastructure", "Testing", "Analytics",
 ];
 
+interface ProjectOption {
+  id: number;
+  name: string;
+  team_size: number;
+  total_budget?: number;
+  budget?: number;
+  timeline_days?: number;
+  initial_duration?: number;
+  stage: string;
+  currency: string;
+}
+
+interface RequirementOption {
+  id: number;
+  title: string;
+  complexity?: string;
+}
+
 export default function NewAnalysis() {
   const { user } = useAuthStore();
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState(1);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [requirements, setRequirements] = useState<any[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [requirements, setRequirements] = useState<RequirementOption[]>([]);
   const [loading, setLoading] = useState(false);
+  const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [klocInput, setKlocInput] = useState("");
   const navigate = useNavigate();
 
   const preProjectId = searchParams.get("project_id");
@@ -42,27 +63,25 @@ export default function NewAnalysis() {
   });
 
   useEffect(() => {
-    if (user?.role !== "client") {
-      toast.error("Only clients can submit change requests");
-      navigate("/dashboard");
-      return;
-    }
+    if (!user) return;
     api.getProjects().then((list) => {
-      setProjects(list);
+      const typed = list as unknown as ProjectOption[];
+      setProjects(typed);
       if (preProjectId) {
-        const p = list.find((x: any) => x.id === parseInt(preProjectId));
+        const p = typed.find((x) => Number(x.id) === parseInt(preProjectId));
         if (p) handleProjectSelect(p);
       }
-    }).catch(() => {});
-  }, [user, navigate, preProjectId]);
+    }).catch(() => { });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, preProjectId]);
 
   const loadRequirements = async (projectId: number) => {
     try {
-      const proj = await api.getProject(projectId) as any;
+      const proj = (await api.getProject(projectId)) as { requirements?: RequirementOption[] };
       setRequirements(proj.requirements || []);
       if (preRequirementId) {
         const rid = parseInt(preRequirementId);
-        if (proj.requirements?.some((r: any) => r.id === rid)) {
+        if (proj.requirements?.some((r) => r.id === rid)) {
           setForm((f) => ({ ...f, requirement_id: rid }));
         }
       }
@@ -101,6 +120,40 @@ export default function NewAnalysis() {
         : [...form.affected_modules, m],
     });
   };
+
+  const loadStudioPreview = async () => {
+    if (!form.project_id) return;
+    setPreviewLoading(true);
+    try {
+      const klocNum = Number(klocInput);
+      const res = await api.predictHybrid({
+        project_id: form.project_id,
+        team_size: form.team_size,
+        total_budget: form.total_budget,
+        timeline_days: form.timeline_days,
+        stage: form.stage,
+        currency: form.currency,
+        requirement_id: form.requirement_id,
+        change_type: form.change_type,
+        priority: form.change_priority,
+        affected_modules: form.affected_modules,
+        description: form.change_description,
+        kloc: Number.isFinite(klocNum) && klocNum > 0 ? klocNum : undefined,
+      });
+      setPreview(res);
+    } catch {
+      setPreview(null);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (step === 3 && form.project_id) {
+      loadStudioPreview();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
 
   const handleSubmit = async () => {
     if (!form.change_description) {
@@ -264,7 +317,7 @@ export default function NewAnalysis() {
         )}
 
         {step === 3 && (
-          <div className="space-y-3 text-sm">
+          <div className="space-y-4 text-sm">
             <div className="rounded-xl bg-accent/40 p-4 space-y-2">
               <p><strong>Project:</strong> {form.project_name || "—"}</p>
               <p><strong>Requirement:</strong> {
@@ -275,6 +328,86 @@ export default function NewAnalysis() {
                 <BarChart3 className="h-4 w-4" />
                 Full impact charts will appear immediately after submit.
               </p>
+            </div>
+
+            {/* Unified Studio Pre-Analysis Intelligence Preview */}
+            <div className="rounded-xl border border-border p-4 space-y-3 bg-card">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-sm">Impact Studio Pre-Submission Preview (v6.0)</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Live PERT uncertainty, dependency blast radius, and historical similarity before committing.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    value={klocInput}
+                    onChange={(e) => setKlocInput(e.target.value)}
+                    placeholder="KLOC (opt.)"
+                    className="w-28 rounded-lg border border-border bg-background px-2.5 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={loadStudioPreview}
+                    disabled={previewLoading}
+                    className="rounded-lg border border-border px-3 py-1 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                  >
+                    {previewLoading ? "Refreshing..." : "Refresh Preview"}
+                  </button>
+                </div>
+              </div>
+
+              {preview && (() => {
+                const det = preview.deterministic_estimate as Record<string, unknown> | undefined;
+                const cost = det?.cost_impact as Record<string, unknown> | undefined;
+                const time = det?.time_impact as Record<string, unknown> | undefined;
+                const eff = det?.effort_impact as Record<string, unknown> | undefined;
+                const sim = (preview.historical_similarity as Array<Record<string, unknown>>) || [];
+                const adv = preview.ml_advisory as Record<string, unknown> | undefined;
+                const cocomo = adv?.project_effort_cocomo as Record<string, unknown> | undefined;
+                return (
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="rounded-lg bg-muted/40 p-2.5">
+                        <div className="text-muted-foreground">Est. Cost Delta</div>
+                        <div className="font-bold text-sm">{form.currency} {String(cost?.increase ?? "—")}</div>
+                      </div>
+                      <div className="rounded-lg bg-muted/40 p-2.5">
+                        <div className="text-muted-foreground">Schedule Delta</div>
+                        <div className="font-bold text-sm">+{String(time?.increase ?? "—")} days</div>
+                      </div>
+                      <div className="rounded-lg bg-muted/40 p-2.5">
+                        <div className="text-muted-foreground">Effort Delta</div>
+                        <div className="font-bold text-sm">{String(eff?.increase ?? "—")} pd</div>
+                      </div>
+                      <div className="rounded-lg bg-muted/40 p-2.5">
+                        <div className="text-muted-foreground">Risk Level</div>
+                        <div className="font-bold text-sm capitalize">{String(det?.risk_level ?? "—")} ({String(det?.risk_score ?? 0)})</div>
+                      </div>
+                    </div>
+                    {cocomo && (
+                      <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5">
+                        <strong>COCOMO-81/NASA-93 Reference:</strong> {String(cocomo.predicted_effort_person_months_p50)} PM
+                        (P10–P90: {JSON.stringify(cocomo.quantile_interval_pm)}). {String(cocomo.domain_note)}
+                      </div>
+                    )}
+                    {sim.length > 0 && (
+                      <div>
+                        <div className="font-semibold mb-1">Similar Historical Changes ({sim.length})</div>
+                        <div className="space-y-1">
+                          {sim.slice(0, 3).map((item, idx) => (
+                            <div key={idx} className="flex justify-between rounded bg-muted/30 px-2.5 py-1.5">
+                              <span className="truncate pr-2">{String(item.requirement_title || item.description)}</span>
+                              <span className="font-mono text-primary shrink-0">sim {String(item.similarity_score)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}

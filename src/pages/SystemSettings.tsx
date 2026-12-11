@@ -5,7 +5,7 @@ import { Save, Settings } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 
 export default function SystemSettings() {
-  const [settings, setSettings] = useState<any[]>([]);
+  const [settings, setSettings] = useState<Record<string, string>[]>([]);
   const [editing, setEditing] = useState<Record<string, string>>({});
 
   useEffect(() => {

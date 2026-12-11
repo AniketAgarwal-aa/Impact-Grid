@@ -3,10 +3,10 @@ ImpactSensei v5.0 - Complete Pydantic Schemas
 Roles: admin | project_manager | client
 """
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 # ============ AUTH ============
@@ -25,7 +25,7 @@ class UserLogin(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str | None = None
 
 
 class VerifyEmailRequest(BaseModel):
@@ -189,9 +189,7 @@ class ChangeRequestUpdate(BaseModel):
 
 class ApprovalRequest(BaseModel):
     comment: Optional[str] = None
-
-    class Config:
-        extra = "allow"
+    model_config = ConfigDict(extra="allow")
 
 
 # ============ ANALYSIS ============

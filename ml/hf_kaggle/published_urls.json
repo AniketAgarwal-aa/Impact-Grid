@@ -1,0 +1,16 @@
+{
+  "huggingface": {
+    "user": "AniketAgarwal-aa",
+    "dataset_url": "https://huggingface.co/datasets/AniketAgarwal-aa/impact-grid-se-benchmarks",
+    "model_urls": {
+      "effort_cocomo_nasa_v1": "https://huggingface.co/AniketAgarwal-aa/impact-grid-effort-cocomo-nasa-v1",
+      "effort_desharnais_fp_v1": "https://huggingface.co/AniketAgarwal-aa/impact-grid-effort-desharnais-fp-v1",
+      "defect_risk_jm1_v1": "https://huggingface.co/AniketAgarwal-aa/impact-grid-defect-risk-jm1-v1"
+    }
+  },
+  "kaggle": {
+    "dataset_url": "https://www.kaggle.com/datasets/aniketagarwal10aa/impact-grid-se-benchmarks",
+    "notebook_url": "https://www.kaggle.com/code/aniketagarwal10aa/impact-grid-v6-reproducible-experiments",
+    "errors": []
+  }
+}

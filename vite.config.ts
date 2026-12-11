@@ -10,7 +10,12 @@ export default defineConfig({
     hmr: { overlay: false },
     proxy: {
       "/api": {
-        target: "http://localhost:5000",
+        target: "http://127.0.0.1:5000",
+        changeOrigin: true,
+      },
+      "/ws": {
+        target: "ws://127.0.0.1:5000",
+        ws: true,
         changeOrigin: true,
       },
     },
@@ -23,6 +28,14 @@ export default defineConfig({
     dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
   },
   test: {
+    globals: true,
     environment: "jsdom",
+    environmentOptions: {
+      jsdom: {
+        url: "http://localhost/",
+      },
+    },
+    setupFiles: "./src/test/setup.ts",
+    include: ["src/**/*.{test,spec}.{ts,tsx}"],
   },
 });

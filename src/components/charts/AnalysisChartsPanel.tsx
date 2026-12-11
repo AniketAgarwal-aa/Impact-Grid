@@ -384,9 +384,9 @@ export function AnalysisChartsPanel({
         <>
           <ChartCard title="Quality Metrics" icon={CheckCircle} color="text-emerald-500">
             <QualityMetricsCards
-              qualityImpact={(analysis as any).quality_impact}
-              securityImpact={(analysis as any).security_impact}
-              maintainabilityImpact={(analysis as any).maintainability_impact}
+              qualityImpact={(analysis as unknown as Record<string, number>).quality_impact}
+              securityImpact={(analysis as unknown as Record<string, number>).security_impact}
+              maintainabilityImpact={(analysis as unknown as Record<string, number>).maintainability_impact}
             />
           </ChartCard>
 
@@ -461,7 +461,7 @@ export function AnalysisChartsPanel({
                   <td className="py-2 font-medium">{c.name}</td>
                   <td className="py-2 text-right font-mono">{c.estimated_hours || 0}h</td>
                   <td className="py-2 pl-3">
-                    <StatusBadge status={(c as any).impact_level?.toLowerCase() || "medium"} />
+                    <StatusBadge status={((c as unknown as Record<string, string>).impact_level || "medium").toLowerCase()} />
                   </td>
                 </tr>
               ))}

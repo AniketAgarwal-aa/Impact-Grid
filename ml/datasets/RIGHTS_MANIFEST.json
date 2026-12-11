@@ -1,0 +1,102 @@
+{
+  "manifest_version": "1.1.0",
+  "audited_at": "2026-12-09",
+  "sources": [
+    {
+      "dataset": "effort_cocomo_nasa_observed.csv",
+      "raw_sources": ["cocomo81.arff", "nasa93.arff"],
+      "source_urls": [
+        "https://promise.site.uottawa.ca/SERepository/datasets/cocomo81.arff",
+        "https://promise.site.uottawa.ca/SERepository/datasets/nasa93.arff"
+      ],
+      "original_authors": ["Barry W. Boehm (1981)", "NASA / Tim Menzies (PROMISE)"],
+      "dataset_version": "1.0.0",
+      "applicable_license": "Mixed: NASA93 (US Gov Public Domain); COCOMO81 (PROMISE academic benchmark, no explicit SPDX header)",
+      "redistribution_rights": "NASA93: unrestricted public domain; COCOMO81: academic research distribution without explicit commercial redistribution grant — raw ARFF kept locally for reproducibility; public HuggingFace/Kaggle cards state exact provenance.",
+      "modification_rights": "Feature/cleaning transforms permitted for academic reproducibility; original attribution retained.",
+      "attribution_requirements": "Cite Boehm (1981) and PROMISE Software Engineering Repository (Menzies et al.).",
+      "derived_model_conditions": "Trained weights (`effort_cocomo_nasa_v1`) are original scikit-learn parameters; advisory use only with deterministic fallback.",
+      "restrictions": "Not relicensed under CC-BY-4.0; COCOMO81 lacks explicit commercial grant.",
+      "sha256": "ddb0c70fce61d3034baf64ff6a47db4828625b9973f5a7ec0bf0e71cf648c405"
+    },
+    {
+      "dataset": "effort_desharnais_observed.csv",
+      "raw_sources": ["desharnais.arff"],
+      "source_urls": [
+        "https://promise.site.uottawa.ca/SERepository/datasets/desharnais.arff"
+      ],
+      "original_authors": ["J. M. Desharnais (1989)", "Martin Shepperd (donor)"],
+      "dataset_version": "1.0.0",
+      "applicable_license": "PROMISE Academic Research Benchmark (no explicit SPDX license in original ARFF header)",
+      "redistribution_rights": "Uncertain/academic-only: no explicit redistribution grant in original ARFF; retained locally for reproducible evaluation and marked experimental.",
+      "modification_rights": "Cleaning transforms documented in `build_datasets.py`; not relicensed.",
+      "attribution_requirements": "Cite J. M. Desharnais (1989) and Martin Shepperd (PROMISE Repository).",
+      "derived_model_conditions": "Model `effort_desharnais_fp_v1` remains strictly experimental and excluded from production.",
+      "restrictions": "Not relicensed under CC-BY-4.0; excluded from production.",
+      "sha256": "61e4aae00f49d5d88becb67a1ac5ed2bba0c8917011a2e25f86efecd178a34aa"
+    },
+    {
+      "dataset": "risk_defects_jm1_observed.csv",
+      "raw_sources": ["jm1.arff"],
+      "source_urls": [
+        "https://promise.site.uottawa.ca/SERepository/datasets/jm1.arff"
+      ],
+      "original_authors": ["NASA Metrics Data Program (MDP)"],
+      "dataset_version": "1.0.0",
+      "applicable_license": "NASA MDP Public Research Release (US Government work)",
+      "redistribution_rights": "Permitted as US Government public-domain research release with attribution.",
+      "modification_rights": "1,973 exact duplicate rows removed to prevent train/test leakage.",
+      "attribution_requirements": "Cite NASA Metrics Data Program (MDP) / PROMISE Repository.",
+      "derived_model_conditions": "Trained model `defect_risk_jm1_v1` gated on strict 21-feature Halstead/McCabe schema.",
+      "restrictions": "Module-level static C-era metrics only; not a general runtime bug oracle.",
+      "sha256": "d2f1ab99abcd93422b46f9d623c4bada6c1b25e9d1b450b150996e5ce877cc3e"
+    },
+    {
+      "dataset": "impact_grid_synthetic_benchmark.csv",
+      "raw_sources": ["ml/datasets/build_datasets.py"],
+      "source_urls": ["https://github.com/AniketAgarwal-aa/Impact-Grid"],
+      "original_authors": ["Impact Grid Project (seed=42)"],
+      "dataset_version": "1.0.0",
+      "applicable_license": "MIT (original project-owned synthetic benchmark)",
+      "redistribution_rights": "Full project-owned redistribution and modification permitted under MIT.",
+      "modification_rights": "Full modification permitted under MIT.",
+      "attribution_requirements": "Impact Grid Project.",
+      "derived_model_conditions": "Synthetic simulator stress-test benchmark only; never used to train production ML models.",
+      "restrictions": "Must always carry `is_synthetic=True`.",
+      "sha256": "a8af1b7864d2626d793413397d0a1146ce734cbe788d18fb51ccd2d6573429bf"
+    },
+    {
+      "dataset": "impact_grid_cochange_observed.csv",
+      "raw_sources": ["ml/datasets/build_cochange_dataset.py"],
+      "source_urls": ["https://github.com/AniketAgarwal-aa/Impact-Grid"],
+      "original_authors": ["Impact Grid Project (commit 770fe33)"],
+      "dataset_version": "1.0.0",
+      "applicable_license": "MIT (original project-owned git history)",
+      "redistribution_rights": "Full project-owned redistribution and modification permitted under MIT.",
+      "modification_rights": "Full modification permitted under MIT.",
+      "attribution_requirements": "Impact Grid Project.",
+      "derived_model_conditions": "Chronological co-change baseline evaluated; HitRate@5=0.0 and Recall@5=0.0 due to small sample (31 commits); structural AST remains primary.",
+      "restrictions": "Small single-repo sample; static co-change does not imply causal runtime dependency.",
+      "sha256": "be813f406b30e92de4acd494242267dda3b1659df1ab8550eeb3559d744f4b9e"
+    },
+    {
+      "dataset": "multi_repo_cochange_observed.csv",
+      "raw_sources": ["ml/datasets/build_multi_repo_cochange.py"],
+      "source_urls": [
+        "https://github.com/AniketAgarwal-aa/Impact-Grid",
+        "https://github.com/pallets/click",
+        "https://github.com/fastapi/fastapi",
+        "https://github.com/encode/httpx"
+      ],
+      "original_authors": ["Impact Grid Project (MIT)", "Pallets (BSD-3-Clause)", "Sebastián Ramírez / FastAPI (MIT)", "Encode / HTTPX (BSD-3-Clause)"],
+      "dataset_version": "1.1.0",
+      "applicable_license": "MIT & BSD-3-Clause (commit metadata only, no source code redistribution)",
+      "redistribution_rights": "Permissive MIT/BSD-3-Clause commit path metadata.",
+      "modification_rights": "Permitted with attribution.",
+      "attribution_requirements": "Retain source repository URLs and license notices.",
+      "derived_model_conditions": "Chronological evaluation (118 test commits): hybrid_temporal_popularity achieves highest Hit Rate@1 (0.3162), MRR@5 (0.3846), nDCG@5 (0.3061), Precision@5 (0.1613), and QueryCov (1.0000); popularity achieves highest Recall@5 (0.2995) vs hybrid_temporal_popularity (0.2952).",
+      "restrictions": "Metadata-only co-change does not imply causal runtime dependency.",
+      "sha256": "e57895758b9b88f5ed0f630605d3405551141eb6a4696cfeb5977f1eaa06ff06"
+    }
+  ]
+}

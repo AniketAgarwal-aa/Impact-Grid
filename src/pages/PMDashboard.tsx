@@ -15,10 +15,29 @@ import {
   PlusCircle,
 } from "lucide-react";
 
+interface PMDashProject {
+  id: number;
+  name: string;
+  status: string;
+  priority: string;
+  stage: string;
+  team_size: number;
+  requirements_count: number;
+}
+
+interface PMDashCR {
+  id: number;
+  description: string;
+  submitter_name?: string;
+  requirement_title?: string;
+  priority: string;
+  complexity: string;
+}
+
 export default function PMDashboard() {
   const { user } = useAuthStore();
-  const [projects, setProjects] = useState<any[]>([]);
-  const [pending, setPending] = useState<any[]>([]);
+  const [projects, setProjects] = useState<PMDashProject[]>([]);
+  const [pending, setPending] = useState<PMDashCR[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -27,8 +46,8 @@ export default function PMDashboard() {
       api.getChangeRequests({ status: "submitted" }),
     ])
       .then(([p, cr]) => {
-        setProjects(p);
-        setPending(cr);
+        setProjects(p as unknown as PMDashProject[]);
+        setPending(cr as unknown as PMDashCR[]);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -141,7 +160,7 @@ export default function PMDashboard() {
               </p>
             </div>
           ) : (
-            pending.slice(0, 5).map((cr: unknown) => (
+            pending.slice(0, 5).map((cr) => (
               <div
                 key={cr.id}
                 className="flex items-center justify-between p-4 hover:bg-accent/30 transition-colors"
@@ -173,7 +192,7 @@ export default function PMDashboard() {
           </Link>
         </div>
         <div className="divide-y divide-border">
-          {projects.slice(0, 6).map((p: unknown) => (
+          {projects.slice(0, 6).map((p) => (
             <Link
               key={p.id}
               to={`/projects/${p.id}`}

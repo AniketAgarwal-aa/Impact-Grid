@@ -1,4 +1,4 @@
-"""Impact Grid - Templates router"""
+"""Impact Grid - Templates router (v6.0, tenant-isolated)."""
 
 import json
 from datetime import datetime
@@ -15,20 +15,29 @@ from ..utils.audit import log_audit
 router = APIRouter(prefix="/api/templates", tags=["Templates"])
 
 
+def _can_read_template(t: Template, user: User) -> bool:
+    if user.role == "admin" or t.is_public or t.created_by == user.id:
+        return True
+    return user.company_id is not None and t.company_id == user.company_id
+
+
+def _can_modify_template(t: Template, user: User) -> bool:
+    if user.role == "admin":
+        return True
+    if t.created_by == user.id:
+        return True
+    return user.role == "project_manager" and user.company_id is not None and t.company_id == user.company_id
+
+
 @router.get("")
 async def list_templates(
     current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
     q = db.query(Template)
     if current_user.role == "client":
-        q = q.filter(
-            (Template.is_public == True) | (Template.created_by == current_user.id)
-        )
+        q = q.filter((Template.is_public == True) | (Template.created_by == current_user.id))
     elif current_user.role == "project_manager":
-        q = q.filter(
-            (Template.company_id == current_user.company_id)
-            | (Template.is_public == True)
-        )
+        q = q.filter((Template.company_id == current_user.company_id) | (Template.is_public == True))
     templates = q.all()
     return [
         {
@@ -63,7 +72,7 @@ async def create_template(
     db.add(t)
     db.commit()
     db.refresh(t)
-    log_audit(db, current_user.id, "CREATE", "template", t.id)
+    log_audit(db, current_user.id, "CREATE", "template", t.id, company_id=current_user.company_id)
     return {"id": t.id, "message": "Template created"}
 
 
@@ -77,6 +86,8 @@ async def update_template(
     t = db.query(Template).filter(Template.id == template_id).first()
     if not t:
         raise HTTPException(404, "Not found")
+    if not _can_modify_template(t, current_user):
+        raise HTTPException(403, "Access denied")
     for k, v in data.model_dump(exclude_unset=True).items():
         setattr(t, k, json.dumps(v) if k == "content" else v)
     t.updated_at = datetime.utcnow()
@@ -93,6 +104,8 @@ async def delete_template(
     t = db.query(Template).filter(Template.id == template_id).first()
     if not t:
         raise HTTPException(404, "Not found")
+    if not _can_modify_template(t, current_user):
+        raise HTTPException(403, "Access denied")
     db.delete(t)
     db.commit()
     return {"message": "Deleted"}
@@ -108,6 +121,8 @@ async def apply_template(
     t = db.query(Template).filter(Template.id == template_id).first()
     if not t:
         raise HTTPException(404, "Not found")
+    if not _can_read_template(t, current_user):
+        raise HTTPException(403, "Access denied")
     t.usage_count = (t.usage_count or 0) + 1
     db.commit()
     content = json.loads(t.content or "{}")

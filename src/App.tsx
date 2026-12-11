@@ -52,6 +52,7 @@ const PMAnalytics = React.lazy(() => import('@/pages/PMAnalytics'));
 const AdminSecurity = React.lazy(() => import('@/pages/SecuritySettings'));
 const PMProjects = React.lazy(() => import('@/pages/PMProjects'));
 const BackupCodes = React.lazy(() => import('@/pages/BackupCodes'));
+const MLResearch = React.lazy(() => import('@/pages/MLResearch'));
 
 export default function App() {
   return (
@@ -91,6 +92,7 @@ export default function App() {
             <Route path="/profile" element={<Profile />} />
             {/* v5.1 New Routes */}
             <Route path="/analytics" element={<AdvancedAnalytics />} />
+            <Route path="/ml-research" element={<MLResearch />} />
             <Route path="/backup-codes" element={<BackupCodes />} />
             <Route
               path="/integrations"

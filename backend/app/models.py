@@ -1,6 +1,6 @@
 """
-ImpactSensei v5.0 - Complete Database Models
-Multi-tenant: Companies → PMs → Projects → Clients
+Impact Grid v6.0 - Complete Database Models
+Multi-tenant: Companies -> PMs -> Projects -> Clients
 """
 
 from datetime import datetime
@@ -88,13 +88,13 @@ class User(Base):
         Index("idx_users_email", "email"),
     )
 
+
 class UserSession(Base):
     __tablename__ = "user_sessions"
     id = Column(Integer, primary_key=True)
     user_id = Column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    # JWT refresh tokens exceed 255 chars (email + role + jti + expiry)
     token = Column(Text)
     ip_address = Column(String(45))
     user_agent = Column(Text)
@@ -113,7 +113,7 @@ class Project(Base):
     name = Column(String(255), nullable=False)
     description = Column(Text)
     team_size = Column(Integer, default=1)
-    cost_per_day = Column(Numeric(10, 2), default=0)
+    cost_per_day = Column(Numeric(12, 2), default=0)
     initial_duration = Column(Integer, default=30)
     stage = Column(String(50), default="mid")
     currency = Column(String(3), default="INR")
@@ -212,6 +212,10 @@ class RequirementDependency(Base):
         Integer, ForeignKey("requirements.id", ondelete="CASCADE"), nullable=False
     )
     dependency_type = Column(String(50), default="blocked_by")
+    weight = Column(Numeric(6, 4), default=1.0)
+    confidence = Column(Numeric(5, 4), default=1.0)
+    source = Column(String(50), default="manual")  # manual | inferred | repository
+    evidence = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("requirement_id", "depends_on_id"),)
@@ -238,6 +242,8 @@ class ChangeRequest(Base):
     rejection_reason = Column(Text)
     approval_date = Column(DateTime)
     submitted_at = Column(DateTime)
+    baseline_applied = Column(Boolean, default=False)
+    baseline_applied_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -249,6 +255,7 @@ class ChangeRequest(Base):
         Index("idx_change_requests_requirement", "requirement_id"),
         Index("idx_change_requests_status", "status"),
     )
+
 
 class ImpactAnalysis(Base):
     __tablename__ = "impact_analyses"
@@ -263,7 +270,7 @@ class ImpactAnalysis(Base):
     cost_original = Column(Numeric(15, 2))
     cost_new = Column(Numeric(15, 2))
     cost_increase = Column(Numeric(15, 2))
-    cost_percentage = Column(Numeric(5, 2))
+    cost_percentage = Column(Numeric(8, 2))
     cost_labor = Column(Numeric(15, 2))
     cost_infrastructure = Column(Numeric(15, 2))
     cost_third_party = Column(Numeric(15, 2))
@@ -275,7 +282,7 @@ class ImpactAnalysis(Base):
     time_original = Column(Integer)
     time_new = Column(Integer)
     time_increase = Column(Integer)
-    time_percentage = Column(Numeric(5, 2))
+    time_percentage = Column(Numeric(8, 2))
     time_development = Column(Integer)
     time_testing = Column(Integer)
     time_deployment = Column(Integer)
@@ -286,7 +293,7 @@ class ImpactAnalysis(Base):
     effort_original = Column(Integer)
     effort_new = Column(Integer)
     effort_increase = Column(Integer)
-    effort_percentage = Column(Numeric(5, 2))
+    effort_percentage = Column(Numeric(8, 2))
     effort_senior = Column(Integer)
     effort_mid = Column(Integer)
     effort_junior = Column(Integer)
@@ -313,13 +320,49 @@ class ImpactAnalysis(Base):
     alternative_solutions = Column(Text)
 
     currency = Column(String(3), default="INR")
-    calculation_version = Column(String(10), default="5.0")
+    calculation_version = Column(String(32), default="6.0")
+    effort_unit = Column(String(32), default="person_days")
+    is_legacy_estimate = Column(Boolean, default=False)
+    engine_metadata = Column(Text)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     change_request = relationship("ChangeRequest", back_populates="analyses")
 
     __table_args__ = (Index("idx_analyses_change", "change_request_id"),)
+
+
+class ActualOutcome(Base):
+    __tablename__ = "actual_outcomes"
+    id = Column(Integer, primary_key=True)
+    change_request_id = Column(
+        Integer, ForeignKey("change_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    project_id = Column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    analysis_id = Column(
+        Integer, ForeignKey("impact_analyses.id", ondelete="SET NULL"), nullable=True
+    )
+    actual_effort_hours = Column(Numeric(12, 2), nullable=False)
+    actual_duration_days = Column(Integer, nullable=False)
+    actual_cost = Column(Numeric(15, 2), nullable=False)
+    currency = Column(String(3), default="INR")
+    rework_hours = Column(Numeric(12, 2), default=0)
+    defects_count = Column(Integer, default=0)
+    delay_days = Column(Integer, default=0)
+    final_status = Column(String(50), default="completed")
+    deviation_reason = Column(Text)
+    recorded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    verified_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    is_verified = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        Index("idx_actual_outcomes_project", "project_id"),
+        Index("idx_actual_outcomes_cr", "change_request_id"),
+    )
 
 
 class Scenario(Base):
@@ -335,6 +378,8 @@ class Scenario(Base):
     )
     is_baseline = Column(Boolean, default=False)
     tags = Column(Text)
+    simulation_params = Column(Text)
+    simulation_result = Column(Text)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -446,13 +491,11 @@ class ExchangeRate(Base):
     id = Column(Integer, primary_key=True)
     from_currency = Column(String(3), nullable=False)
     to_currency = Column(String(3), nullable=False)
-    rate = Column(Numeric(10, 4), nullable=False)
+    rate = Column(Numeric(12, 6), nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("from_currency", "to_currency"),)
 
-
-# ── NEW ENTERPRISE TABLES ────────────────────────────────────────────────────
 
 class EmailQueue(Base):
     __tablename__ = "email_queue"
@@ -460,7 +503,7 @@ class EmailQueue(Base):
     recipient = Column(String(255), nullable=False)
     subject = Column(String(500), nullable=False)
     body = Column(Text, nullable=False)
-    status = Column(String(50), default="pending")  # pending, sent, failed
+    status = Column(String(50), default="pending")
     retry_count = Column(Integer, default=0)
     error_message = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -470,14 +513,15 @@ class EmailQueue(Base):
 class WebhookConfig(Base):
     __tablename__ = "webhook_configs"
     id = Column(Integer, primary_key=True)
-    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True)
     name = Column(String(255), nullable=False)
-    type = Column(String(50), nullable=False)  # slack, jira, github, zapier, generic
+    type = Column(String(50), nullable=False)
     url = Column(String(1000), nullable=False)
     secret = Column(String(255))
-    events = Column(Text)  # JSON list
+    events = Column(Text)
     enabled = Column(Boolean, default=True)
-    headers = Column(Text)  # JSON dict
+    headers = Column(Text)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -496,12 +540,12 @@ class WebhookDelivery(Base):
 class ScheduledReport(Base):
     __tablename__ = "scheduled_reports"
     id = Column(Integer, primary_key=True)
-    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True)
     name = Column(String(255), nullable=False)
-    frequency = Column(String(50), nullable=False)  # daily, weekly, monthly
-    recipients = Column(Text)  # JSON list
-    format = Column(String(50), default="pdf")  # pdf, csv, excel
-    config = Column(Text)  # JSON dict
+    frequency = Column(String(50), nullable=False)
+    recipients = Column(Text)
+    format = Column(String(50), default="pdf")
+    config = Column(Text)
     enabled = Column(Boolean, default=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -515,7 +559,7 @@ class ReportTemplate(Base):
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True)
     name = Column(String(255), nullable=False)
     description = Column(Text)
-    layout = Column(Text)  # JSON definition of widgets
+    layout = Column(Text)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -537,7 +581,7 @@ class OAuthToken(Base):
     __tablename__ = "oauth_tokens"
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    provider = Column(String(50), nullable=False)  # google
+    provider = Column(String(50), nullable=False)
     provider_user_id = Column(String(255), nullable=False)
     access_token = Column(Text, nullable=False)
     refresh_token = Column(Text)
@@ -551,7 +595,7 @@ class TFASecret(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
     secret = Column(String(255), nullable=False)
     enabled = Column(Boolean, default=False)
-    backup_codes = Column(Text)  # JSON hashed list
+    backup_codes = Column(Text)  # JSON list of SHA-256 hashed backup codes
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -575,7 +619,7 @@ class Sprint(Base):
     goal = Column(Text)
     start_date = Column(Date)
     end_date = Column(Date)
-    status = Column(String(50), default="planned")  # planned, active, completed
+    status = Column(String(50), default="planned")
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -585,7 +629,7 @@ class SprintTask(Base):
     sprint_id = Column(Integer, ForeignKey("sprints.id", ondelete="CASCADE"), nullable=False)
     change_request_id = Column(Integer, ForeignKey("change_requests.id", ondelete="CASCADE"), nullable=True)
     title = Column(String(255), nullable=False)
-    status = Column(String(50), default="todo")  # todo, in_progress, done
+    status = Column(String(50), default="todo")
     estimated_hours = Column(Integer)
     actual_hours = Column(Integer)
     assigned_to = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -610,7 +654,7 @@ class SatisfactionSurvey(Base):
     project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     change_request_id = Column(Integer, ForeignKey("change_requests.id", ondelete="CASCADE"), nullable=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    rating = Column(Integer, nullable=False)  # 1-5
+    rating = Column(Integer, nullable=False)
     comment = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -620,7 +664,7 @@ class ReleaseNote(Base):
     id = Column(Integer, primary_key=True)
     project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     version = Column(String(50), nullable=False)
-    content = Column(Text, nullable=False)  # Markdown
+    content = Column(Text, nullable=False)
     published = Column(Boolean, default=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -629,9 +673,9 @@ class ReleaseNote(Base):
 class RbacPermission(Base):
     __tablename__ = "rbac_permissions"
     id = Column(Integer, primary_key=True)
-    role_name = Column(String(50), nullable=False)  # e.g., admin, project_manager, custom_role
-    resource = Column(String(100), nullable=False)  # e.g., projects, users, reports
-    action = Column(String(50), nullable=False)  # create, read, update, delete
+    role_name = Column(String(50), nullable=False)
+    resource = Column(String(100), nullable=False)
+    action = Column(String(50), nullable=False)
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     __table_args__ = (UniqueConstraint("role_name", "resource", "action", "company_id"),)
@@ -640,8 +684,8 @@ class RbacPermission(Base):
 class SlaConfig(Base):
     __tablename__ = "sla_configs"
     id = Column(Integer, primary_key=True)
-    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
-    risk_level = Column(String(50), nullable=False)  # low, medium, high, critical
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True)
+    risk_level = Column(String(50), nullable=False)
     max_approval_hours = Column(Integer, nullable=False)
     escalation_role = Column(String(50), default="admin")
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -650,8 +694,8 @@ class SlaConfig(Base):
 class IntegrationLog(Base):
     __tablename__ = "integration_logs"
     id = Column(Integer, primary_key=True)
-    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
-    integration_type = Column(String(50), nullable=False)  # jira, slack
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True)
+    integration_type = Column(String(50), nullable=False)
     action = Column(String(255), nullable=False)
     status = Column(String(50), nullable=False)
     details = Column(Text)
@@ -661,9 +705,78 @@ class IntegrationLog(Base):
 class IpWhitelist(Base):
     __tablename__ = "ip_whitelists"
     id = Column(Integer, primary_key=True)
-    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
-    ip_range = Column(String(50), nullable=False)  # CIDR e.g., 192.168.1.0/24
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True)
+    ip_range = Column(String(50), nullable=False)
     description = Column(String(255))
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+
+class RepositoryConnection(Base):
+    __tablename__ = "repository_connections"
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    source_type = Column(String(32), default="local")  # local | github
+    location = Column(String(1000), nullable=False)
+    default_branch = Column(String(100), default="main")
+    last_analyzed_at = Column(DateTime)
+    last_commit_sha = Column(String(64))
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class RepositorySnapshot(Base):
+    __tablename__ = "repository_snapshots"
+    id = Column(Integer, primary_key=True)
+    connection_id = Column(Integer, ForeignKey("repository_connections.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    summary_json = Column(Text, nullable=False)
+    graph_json = Column(Text, nullable=False)
+    churn_json = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MLModelArtifact(Base):
+    __tablename__ = "ml_model_artifacts"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(120), nullable=False)
+    task = Column(String(64), nullable=False)  # effort | schedule | risk | cost
+    version = Column(String(64), nullable=False)
+    dataset_version = Column(String(64), nullable=False)
+    metrics_json = Column(Text)
+    artifact_path = Column(String(500))
+    sha256_checksum = Column(String(128))
+    status = Column(String(32), default="experimental")  # experimental | approved | retired
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ProjectSnapshot(Base):
+    __tablename__ = "project_snapshots"
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    label = Column(String(120), nullable=False)
+    trigger = Column(String(64), default="manual")  # manual | cr_approved | baseline_init
+    snapshot_json = Column(Text, nullable=False)
+    state_hash = Column(String(64), nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class WebSocketTicket(Base):
+    __tablename__ = "ws_tickets"
+    id = Column(Integer, primary_key=True)
+    ticket_hash = Column(String(128), nullable=False, unique=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    jti = Column(String(128))
+    expires_at = Column(DateTime, nullable=False, index=True)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class JobCoordinationLock(Base):
+    __tablename__ = "job_coordination_locks"
+    job_name = Column(String(120), primary_key=True)
+    locked_until = Column(DateTime, nullable=True)
+    last_run_at = Column(DateTime, nullable=True)
+    last_status = Column(String(32), default="idle")
+    last_error = Column(Text, nullable=True)

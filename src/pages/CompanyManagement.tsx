@@ -16,8 +16,20 @@ import {
   Edit,
 } from "lucide-react";
 
+interface CompanyItem {
+  id: number;
+  name: string;
+  slug: string;
+  subscription_tier: string;
+  max_projects: number;
+  max_users: number;
+  is_active: boolean;
+  user_count: number;
+  project_count: number;
+}
+
 export default function CompanyManagement() {
-  const [companies, setCompanies] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);

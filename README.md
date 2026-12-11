@@ -1,60 +1,54 @@
-# Impact Grid - Change Impact Simulator
+# Impact Grid (v6.0.0)
 
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.104-009688?logo=fastapi)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?logo=typescript)
+Enterprise software change impact prediction, dependency graph propagation, repository intelligence, Monte Carlo scenario simulation, and empirical outcome calibration.
 
-**Impact Grid** is a platform designed to simulate how software requirement changes affect **Time**, **Cost**, **Effort**, and **Risk**. It is built to help evaluate the impact of scope changes before approval.
+> Previously codenamed **ImpactSensei**. Re-engineered in v6.0.0 with dimensional scientific calculations, multi-tenant authorization, fail-closed security, and verified ML advisories.
 
-> **Live Demo**: [impact-sensei.vercel.app](https://impact-sensei.vercel.app)
+## Key Capabilities
 
-## Features
-- **Impact Analysis**: Automatically calculates impact across cost, time, effort, and risk dimensions.
-- **Authentication**: Secure JWT authentication, 6-digit Email OTP, and 2FA via Google Authenticator. Single-device sessions are enforced.
-- **User Roles**: Supports Super Admin, Project Manager, and Client roles with varying access levels.
-- **Reporting**: Export reports to PDF and view interactive data charts.
+- **Impact Engine v6.0 (`v6.0` default + `5.0-legacy` baseline)**: Dimensional person-hours / person-days, Brooks's Law coordination overhead, PERT three-point uncertainty bounds, continuous risk scoring, and reconciled 6-category cost breakdowns.
+- **Dependency Graph & SCC Condensation**: NetworkX directed weighted graph with Tarjan strongly connected component condensation (`nx.condensation`), cycle-safe BFS propagation, and an interactive zoom/pan SVG graph + accessible table view.
+- **Repository Intelligence**: Read-only Python AST, TypeScript import/complexity regex, and `git log` churn/co-change analysis (`/api/repo-intel/*`).
+- **Unified Impact Analysis Studio & Monte Carlo Simulator**: Live pre-submission PERT/graph/similarity preview (`NewAnalysis`), seeded Cholesky-correlated lognormal + Bernoulli dependency-failure simulations with Spearman sensitivity drivers, and Pareto frontier filtering.
+- **Empirical Outcomes & Calibration**: Track actual effort, schedule, and cost outcomes against historical estimates; compute MAE, bias, and median calibration multipliers once verified.
+- **ML Advisory & Research Governance (`/ml-research`)**: Checksum-verified `scikit-learn` models trained strictly on observed PROMISE/NASA datasets (`effort_cocomo_nasa_v1`, `defect_risk_jm1_v1`) with strict schema guards, TF-IDF historical similarity, and deterministic fallback outside scope.
+- **Security & Multi-Tenancy**: JWT access/refresh rotation with replay revocation, logout `active_jti` invalidation, TOTP 2FA + hashed backup codes, SSRF-protected HMAC webhooks, authenticated WebSockets, and company/project isolation.
 
-## Tech Stack
-- **Frontend**: React, TypeScript, Tailwind CSS, Zustand, Recharts
-- **Backend**: FastAPI, SQLAlchemy, JWT + bcrypt, SQLite (or PostgreSQL)
+## Quick Start
 
-## User Roles
-1. **Super Admin**: Full system control.
-2. **Project Manager**: Create projects, approve changes.
-3. **Client**: Submit change requests.
+### One-Command Development Startup
 
-## Quick Start Guide
-
-### Prerequisites
-- Python 3.11+
-- Node.js 18+
-
-### 1. Backend Setup
 ```bash
-cd backend
-python -m venv venv
-
-# Windows:
-venv\Scripts\activate
-# Mac/Linux:
-# source venv/bin/activate
-
-pip install -r requirements.txt
-python run.py
+# macOS / Linux
+./scripts/dev.sh
 ```
 
-### 2. Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
+```powershell
+# Windows (PowerShell)
+.\scripts\dev.ps1
 ```
 
-## Environment Variables
-Create a `.env` file in the `backend` folder and refer to the `.env.example` file for the required keys (like `DATABASE_URL`, `SECRET_KEY`, etc.).
+Or with Docker Compose:
 
-## Demo Accounts
-You can test the system locally with the following default accounts:
-- **Admin**: `admin1@impactstudio.com` / `password`
-- **PM**: `pm@impactgrid.com` / `password123`
-- **Client**: `client@impactgrid.com` / `password123`
+```bash
+docker compose up --build
+```
+
+### Demo Accounts (Development Only, `ENABLE_DEMO_SEED=true`)
+
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| Admin | `admin1@impactstudio.com` | `password` |
+| Project Manager | `pm@impactgrid.com` | `password123` |
+| Client | `client@impactgrid.com` | `password123` |
+
+## Documentation
+
+- [Architecture & Data Model](docs/ARCHITECTURE.md)
+- [Calculations, Graph & Simulation](docs/CALCULATIONS_AND_GRAPH.md)
+- [ML Research & Datasets](docs/ML_AND_DATASETS.md)
+- [Technical Research Paper (Draft)](docs/RESEARCH_PAPER.md)
+- [API & Security Architecture](docs/API_AND_SECURITY.md)
+- [User & Admin Guide](docs/USER_AND_ADMIN_GUIDE.md)
+- [Testing & Deployment](docs/TESTING_AND_DEPLOYMENT.md)
+- [Changelog](CHANGELOG.md)

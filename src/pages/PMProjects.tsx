@@ -1,32 +1,51 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { api } from "@/services/api";
 import { toast } from "@/components/common/Toast";
-import { FolderKanban, TrendingUp, CalendarDays, BarChart2 } from "lucide-react";
+import { FolderKanban, CalendarDays } from "lucide-react";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Link } from "react-router-dom";
 import { useAuthStore } from "@/stores/authStore";
 
+interface PMProjectRow {
+  id: number;
+  name: string;
+  status: string;
+  stage: string;
+  priority: string;
+}
+
+interface RoadmapQuarterProject {
+  project_id: number;
+  project_name: string;
+  status: string;
+  progress: number;
+}
+
+interface RoadmapData {
+  quarters?: Array<{ quarter: string; projects: RoadmapQuarterProject[] }>;
+}
+
 export default function PMProjects() {
-  const [projects, setProjects] = useState<any[]>([]);
-  const [roadmap, setRoadmap] = useState<unknown>(null);
+  const [projects, setProjects] = useState<PMProjectRow[]>([]);
+  const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
   const { user } = useAuthStore();
 
-  useEffect(() => {
-    load();
-  }, []);
-
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [projData, roadmapData] = await Promise.all([
         api.getProjects(),
-        user?.company_id ? api.getRoadmap(user.company_id) : Promise.resolve(null)
+        user?.company_id ? api.getRoadmap(user.company_id) : Promise.resolve(null),
       ]);
-      setProjects(projData);
-      setRoadmap(roadmapData);
+      setProjects(projData as unknown as PMProjectRow[]);
+      setRoadmap(roadmapData as RoadmapData | null);
     } catch (err: unknown) {
-      toast.error(err.message);
+      toast.error((err as Error).message);
     }
-  };
+  }, [user?.company_id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   return (
     <div className="space-y-6">
@@ -44,11 +63,11 @@ export default function PMProjects() {
             <CalendarDays className="h-5 w-5 text-emerald-500" /> Quarterly Roadmap
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {roadmap.quarters.map((q: unknown) => (
+            {roadmap.quarters.map((q) => (
               <div key={q.quarter} className="rounded-xl border border-border bg-background p-4">
                 <h3 className="font-semibold text-sm mb-3">{q.quarter}</h3>
                 <div className="space-y-3">
-                  {q.projects.map((p: unknown) => (
+                  {q.projects.map((p) => (
                     <div key={p.project_id} className="text-sm border-l-2 border-primary pl-2">
                       <p className="font-medium truncate">{p.project_name}</p>
                       <div className="flex items-center gap-2 mt-1">
