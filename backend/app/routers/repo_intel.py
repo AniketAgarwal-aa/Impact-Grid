@@ -139,6 +139,7 @@ async def analyze_repository(
             "api_endpoints_count": report["api_endpoints_count"],
             "modules_detected": report["modules_detected"],
             "average_cyclomatic_complexity": report["average_cyclomatic_complexity"],
+            "ranked_tests": report.get("ranked_tests", []),
         }),
         graph_json=json.dumps(report["dependency_edges"]),
         churn_json=json.dumps(report["git_churn"]),

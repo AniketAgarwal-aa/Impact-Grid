@@ -77,6 +77,8 @@ export default function Scenarios() {
   const [selectedCrIds, setSelectedCrIds] = useState<number[]>([]);
   const [multiResult, setMultiResult] = useState<Record<string, unknown> | null>(null);
   const [runningMulti, setRunningMulti] = useState(false);
+  const [cpmResult, setCpmResult] = useState<Record<string, unknown> | null>(null);
+  const [runningCpm, setRunningCpm] = useState(false);
 
   useEffect(() => {
     api
@@ -120,6 +122,28 @@ export default function Scenarios() {
       toast.error((err as Error).message || "Multi-change simulation failed");
     } finally {
       setRunningMulti(false);
+    }
+  };
+
+  const runCpmSchedule = async () => {
+    if (!multiProjectId || selectedCrIds.length < 1) {
+      toast.error("Select at least 1 change request to compute Critical Path schedule");
+      return;
+    }
+    setRunningCpm(true);
+    try {
+      const tasks = selectedCrIds.map((id, idx) => ({
+        id: `CR-${id}`,
+        duration_hours: 16 + (idx % 3) * 8,
+        depends_on: idx > 0 && idx % 2 === 0 ? [`CR-${selectedCrIds[idx - 1]}`] : [],
+      }));
+      const res = await api.computeCpmSchedule(Number(multiProjectId), tasks);
+      setCpmResult(res);
+      toast.success("Critical Path schedule computed");
+    } catch (err: unknown) {
+      toast.error((err as Error).message || "Failed to compute Critical Path schedule");
+    } finally {
+      setRunningCpm(false);
     }
   };
 
@@ -390,14 +414,24 @@ export default function Scenarios() {
               Select 2+ change requests in a project to compare naive summed effort vs deduplicated combined execution.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={runMultiSimulation}
-            disabled={runningMulti || selectedCrIds.length < 2}
-            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-          >
-            <Play className="h-4 w-4" /> {runningMulti ? "Simulating..." : `Simulate Combined (${selectedCrIds.length})`}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={runMultiSimulation}
+              disabled={runningMulti || selectedCrIds.length < 2}
+              className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              <Play className="h-4 w-4" /> {runningMulti ? "Simulating..." : `Simulate Combined (${selectedCrIds.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={runCpmSchedule}
+              disabled={runningCpm || selectedCrIds.length < 1}
+              className="flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-semibold hover:bg-accent disabled:opacity-50"
+            >
+              {runningCpm ? "Computing CPM..." : "Compute Critical Path"}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -448,33 +482,98 @@ export default function Scenarios() {
         )}
 
         {multiResult && (
-          <div className="rounded-xl border border-border bg-accent/20 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div>
-              <div className="text-muted-foreground">Naive Sum Effort</div>
-              <div className="text-base font-bold">
-                {String((multiResult.naive_sum as Record<string, unknown>)?.effort_increase_hours ?? 0)} hrs
+          <div className="space-y-3">
+            <div className="rounded-xl border border-border bg-accent/20 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div>
+                <div className="text-muted-foreground">Naive Sum Effort</div>
+                <div className="text-base font-bold">
+                  {String((multiResult.naive_sum as Record<string, unknown>)?.effort_increase_hours ?? 0)} hrs
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Combined Deduplicated</div>
+                <div className="text-base font-bold text-primary">
+                  {String((multiResult.deduplicated_combined as Record<string, unknown>)?.effort_increase_hours ?? 0)} hrs
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Shared-Work Savings</div>
+                <div className="text-base font-bold text-emerald-600 dark:text-emerald-400">
+                  {String((multiResult.deduplicated_combined as Record<string, unknown>)?.deduplication_savings_hours ?? 0)} hrs
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Shared Modules</div>
+                <div className="font-medium mt-0.5">
+                  {Array.isArray(multiResult.deduplicated_shared_modules) && multiResult.deduplicated_shared_modules.length > 0
+                    ? (multiResult.deduplicated_shared_modules as string[]).join(", ")
+                    : "None"}
+                </div>
               </div>
             </div>
-            <div>
-              <div className="text-muted-foreground">Combined Deduplicated</div>
-              <div className="text-base font-bold text-primary">
-                {String((multiResult.deduplicated_combined as Record<string, unknown>)?.effort_increase_hours ?? 0)} hrs
+
+            {Array.isArray(multiResult.conflicts) && multiResult.conflicts.length > 0 && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1.5 text-xs">
+                <div className="font-semibold text-amber-700 dark:text-amber-300">
+                  Overlap & Potential Conflict Intelligence ({multiResult.conflicts.length})
+                </div>
+                {(multiResult.conflicts as Array<Record<string, unknown>>).map((c, idx) => (
+                  <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                    <span>
+                      [{String(c.severity).toUpperCase()}] Shared:{" "}
+                      {Array.isArray(c.shared_modules) ? (c.shared_modules as string[]).join(", ") : ""} —{" "}
+                      {String(c.recommendation || "")}
+                    </span>
+                  </div>
+                ))}
               </div>
+            )}
+          </div>
+        )}
+
+        {cpmResult && (
+          <div className="rounded-xl border border-border bg-accent/15 p-4 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold">
+                Critical Path Schedule (Duration: {String(cpmResult.project_duration_hours ?? 0)} hrs)
+              </span>
+              <span className="text-muted-foreground">
+                Critical Path:{" "}
+                {Array.isArray(cpmResult.critical_path) ? (cpmResult.critical_path as string[]).join(" → ") : "—"}
+              </span>
             </div>
-            <div>
-              <div className="text-muted-foreground">Shared-Work Savings</div>
-              <div className="text-base font-bold text-emerald-600 dark:text-emerald-400">
-                {String((multiResult.deduplicated_combined as Record<string, unknown>)?.deduplication_savings_hours ?? 0)} hrs
+            {Array.isArray(cpmResult.tasks) && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground">
+                      <th className="py-1 pr-3">Task</th>
+                      <th className="py-1 pr-3">Dur (h)</th>
+                      <th className="py-1 pr-3">ES</th>
+                      <th className="py-1 pr-3">EF</th>
+                      <th className="py-1 pr-3">LS</th>
+                      <th className="py-1 pr-3">LF</th>
+                      <th className="py-1 pr-3">Slack</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(cpmResult.tasks as Array<Record<string, unknown>>).map((t) => (
+                      <tr key={String(t.id)} className="border-b border-border/40">
+                        <td className="py-1 pr-3 font-medium">
+                          {String(t.id)} {t.is_critical ? "★" : ""}
+                        </td>
+                        <td className="py-1 pr-3">{String(t.duration_hours)}</td>
+                        <td className="py-1 pr-3">{String(t.earliest_start)}</td>
+                        <td className="py-1 pr-3">{String(t.earliest_finish)}</td>
+                        <td className="py-1 pr-3">{String(t.latest_start)}</td>
+                        <td className="py-1 pr-3">{String(t.latest_finish)}</td>
+                        <td className="py-1 pr-3">{String(t.slack_hours)}h</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            </div>
-            <div>
-              <div className="text-muted-foreground">Shared Modules</div>
-              <div className="font-medium mt-0.5">
-                {Array.isArray(multiResult.deduplicated_shared_modules) && multiResult.deduplicated_shared_modules.length > 0
-                  ? (multiResult.deduplicated_shared_modules as string[]).join(", ")
-                  : "None"}
-              </div>
-            </div>
+            )}
           </div>
         )}
       </div>

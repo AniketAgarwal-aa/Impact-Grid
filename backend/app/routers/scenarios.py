@@ -386,3 +386,34 @@ async def simulate_multiple_change_requests(
         "stage": project.stage or "mid",
     }
     return ScenarioSimulator.simulate_multiple(project_ctx, changes, currency=project.currency or "INR")
+
+
+class CPMTaskInput(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    duration_hours: float = Field(ge=0, le=10000)
+    depends_on: list[str] = []
+
+
+class CPMScheduleRequest(BaseModel):
+    project_id: int
+    tasks: list[CPMTaskInput] = Field(min_length=1, max_length=100)
+
+
+@router.post("/cpm-schedule")
+async def compute_cpm_schedule(
+    data: CPMScheduleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_access(db, current_user, data.project_id)
+    result = ScenarioSimulator.compute_cpm_schedule([t.model_dump() for t in data.tasks])
+    if result.get("has_cycle"):
+        raise HTTPException(
+            status_code=400,
+            detail="Cyclic task dependencies cannot produce a valid Critical Path schedule.",
+        )
+    return {
+        "project_id": data.project_id,
+        "duration_unit": "hours",
+        **result,
+    }

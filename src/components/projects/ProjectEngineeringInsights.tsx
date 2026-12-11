@@ -57,6 +57,13 @@ interface GraphResponse {
   };
 }
 
+interface RankedTestItem {
+  test_file: string;
+  score: number;
+  evidence_type: string;
+  matched_modules?: string[];
+}
+
 interface RepoSnapshot {
   summary: {
     files_scanned: number;
@@ -64,6 +71,7 @@ interface RepoSnapshot {
     api_endpoints_count: number;
     modules_detected: string[];
     average_cyclomatic_complexity: number;
+    ranked_tests?: RankedTestItem[];
   };
   dependency_edges: Array<{ from: string; to: string }>;
   git_churn: Record<string, number>;
@@ -475,6 +483,28 @@ export function ProjectEngineeringInsights({
                         {mod}
                       </span>
                     ))}
+                  </div>
+                )}
+                {Array.isArray(snapshot.summary.ranked_tests) && snapshot.summary.ranked_tests.length > 0 && (
+                  <div className="rounded-xl border border-border p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        Ranked Test Recommendations ({snapshot.summary.ranked_tests.length})
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        Prioritized execution order (static/heuristic — not runtime failure proof)
+                      </span>
+                    </div>
+                    <div className="space-y-1 max-h-44 overflow-y-auto">
+                      {snapshot.summary.ranked_tests.slice(0, 10).map((rt) => (
+                        <div key={rt.test_file} className="flex items-center justify-between gap-2 rounded-lg bg-accent/20 px-2.5 py-1.5">
+                          <span className="font-mono text-[11px] truncate">{rt.test_file}</span>
+                          <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[10px]">
+                            {rt.evidence_type} ({rt.score})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </>

@@ -30,9 +30,9 @@
 
 | Gate | Command | Observed Result |
 | :--- | :--- | :--- |
-| Backend Lint & Tests | `ruff check app tests` + `pytest --cov=app --cov-report=term-missing --cov-fail-under=85 -q` | `All checks passed!`, **`67 passed`**, **`85.23%` total coverage** (`--cov-fail-under=85` enforced in `.github/workflows/ci.yml`) |
+| Backend Lint & Tests | `ruff check app tests` + `pytest --cov=app --cov-report=term-missing --cov-fail-under=85 -q` | `All checks passed!`, **`68 passed`**, **`85.28%` total coverage** (`--cov-fail-under=85` enforced in `.github/workflows/ci.yml` with pinned `backend/requirements-ci.txt`) |
 | Alembic Migrations | `alembic upgrade head` | Passed (`7d9fccdc88d2 -> b8f4a2c1e901 -> c9d1e3f5a702 -> d1e2f3a4b5c6`) |
-| Frontend Lint, Types, Tests & Build | `npm run lint && npm run typecheck && npx vitest run --coverage && npm run build` | `0 errors, 0 warnings`, **`28 passed`** (Vitest: `39.26%` stmts / `49.39%` branches; `src/pages` `54.97%`), built cleanly |
-| Playwright E2E | `npx playwright test --workers=1 --project=desktop-chrome --project=mobile-chrome` | **`12 passed (44.5s)`** (6 workflows × 2 viewports), zero console/page errors |
+| Frontend Lint, Types, Tests & Build | `npm run lint && npm run typecheck && npx vitest run --coverage && npm run build` | `0 errors, 0 warnings`, **`28 passed`** (Vitest: `39.59%` stmts / `49.28%` branches; `src/pages` `54.97%`), built in `7.65s` |
+| Playwright E2E | `npx playwright test --workers=1 --project=desktop-chrome --project=mobile-chrome` | **`12 passed (58.2s)`** (6 workflows × 2 viewports), zero console/page errors (CI also runs Firefox) |
 | Cold / Warm Benchmarks (Mac ARM64) | 15-run p50/p95 | `impact_v6` p50 `0.46 ms` / p95 `0.53 ms`; `monte_carlo_1000` p50 `5.64 ms` / p95 `6.74 ms`; `ml_hybrid` cold `316.95 ms` / warm p50 `7.18 ms` / p95 `7.40 ms`; peak RSS `150.2 MB` |
 | Dependency Audits | OSV.dev (PyPI) & `npm audit --omit=dev` | PyPI: **0** hits; npm prod: **0 critical, 0 high, 3 moderate** |

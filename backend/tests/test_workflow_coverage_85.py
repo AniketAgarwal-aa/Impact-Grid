@@ -717,3 +717,39 @@ def test_cpm_schedule_conflicts_and_ranked_tests():
     assert "ranked_tests" in res
     assert len(res["ranked_tests"]) >= 1
     assert res["ranked_tests"][0]["evidence_type"] in ("statically_linked", "keyword_matched", "suite_fallback")
+
+
+def test_cpm_schedule_api_valid_and_cycle_rejection(client, actors):
+    pm1_h = login_headers(client, actors["pm1"]["email"], actors["pm1"]["password"])
+    pid = actors["project_id"]
+
+    ok_r = client.post(
+        "/api/scenarios/cpm-schedule",
+        headers=pm1_h,
+        json={
+            "project_id": pid,
+            "tasks": [
+                {"id": "T1", "duration_hours": 8, "depends_on": []},
+                {"id": "T2", "duration_hours": 12, "depends_on": ["T1"]},
+                {"id": "T3", "duration_hours": 4, "depends_on": ["T1"]},
+                {"id": "T4", "duration_hours": 6, "depends_on": ["T2", "T3"]},
+            ],
+        },
+    )
+    assert ok_r.status_code == 200, ok_r.text
+    body = ok_r.json()
+    assert body["project_duration_hours"] == 26.0
+    assert body["critical_path"] == ["T1", "T2", "T4"]
+
+    cyc_r = client.post(
+        "/api/scenarios/cpm-schedule",
+        headers=pm1_h,
+        json={
+            "project_id": pid,
+            "tasks": [
+                {"id": "T1", "duration_hours": 8, "depends_on": ["T2"]},
+                {"id": "T2", "duration_hours": 8, "depends_on": ["T1"]},
+            ],
+        },
+    )
+    assert cyc_r.status_code == 400

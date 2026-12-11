@@ -194,6 +194,22 @@ describe("Core pages rendering & interactive workflows", () => {
         risk_level: "medium",
       },
       assumptions: ["Shared integration testing overhead deduplicated."],
+      conflicts: [
+        {
+          severity: "moderate",
+          shared_modules: ["auth"],
+          recommendation: "Coordinate regression tests for auth.",
+        },
+      ],
+    });
+    const cpmSpy = vi.spyOn(api, "computeCpmSchedule").mockResolvedValue({
+      project_id: 1,
+      project_duration_hours: 40,
+      critical_path: ["CR-101", "CR-102"],
+      tasks: [
+        { id: "CR-101", duration_hours: 16, earliest_start: 0, earliest_finish: 16, latest_start: 0, latest_finish: 16, slack_hours: 0, is_critical: true },
+        { id: "CR-102", duration_hours: 24, earliest_start: 16, earliest_finish: 40, latest_start: 16, latest_finish: 40, slack_hours: 0, is_critical: true },
+      ],
     });
 
     render(
@@ -214,6 +230,13 @@ describe("Core pages rendering & interactive workflows", () => {
       expect(simMultiSpy).toHaveBeenCalledWith(1, [101, 102]);
       expect(screen.getByText(/Shared-Work Savings/i)).toBeInTheDocument();
       expect(screen.getByText(/25 hrs/i)).toBeInTheDocument();
+      expect(screen.getByText(/Overlap & Potential Conflict Intelligence/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Compute Critical Path/i }));
+    await waitFor(() => {
+      expect(cpmSpy).toHaveBeenCalled();
+      expect(screen.getByText(/Critical Path Schedule/i)).toBeInTheDocument();
     });
   });
 

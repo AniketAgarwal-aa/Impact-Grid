@@ -10,6 +10,7 @@ Popularity, Raw Co-Change, Jaccard Co-Change, Temporal Co-Change,
 Module Proximity (ablation), and Hybrid Normalized Co-Change + Module Fallback.
 """
 
+import argparse
 import csv
 import hashlib
 import json
@@ -111,43 +112,84 @@ def _bootstrap_ci(vals: list[float], seed: int = 42) -> list[float]:
     return [round(float(np.percentile(means, 2.5)), 4), round(float(np.percentile(means, 97.5)), 4)]
 
 
-def run() -> dict:
+def _load_expected_sha256() -> str | None:
+    manifest_path = ROOT / "ml" / "datasets" / "manifest.json"
+    if not manifest_path.exists():
+        return None
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for entry in manifest.get("datasets", []):
+        if entry.get("name") == "multi_repo_cochange_observed":
+            return entry.get("sha256")
+    return None
+
+
+def run(mode: str = "reproduce") -> dict:
     all_rows: list[dict] = []
     repo_meta: list[dict] = []
 
-    for cfg in REPOS:
-        commits, head_sha = _extract_repo_commits(cfg)
-        n_train = int(len(commits) * 0.7)
-        repo_meta.append({
-            "repo": cfg["name"],
-            "license": cfg["license"],
-            "pinned_head_sha": head_sha,
-            "filtered_commits": len(commits),
-            "train_commits": n_train,
-            "test_commits": len(commits) - n_train,
-        })
-        for idx, c in enumerate(commits):
-            files = sorted(set(c["files"]))
-            tests = [f for f in files if _is_test_file(f)]
-            all_rows.append({
-                "repo": c["repo"],
-                "license": c["license"],
-                "commit_index": idx,
-                "commit_sha": c["sha"],
-                "timestamp": c["timestamp"],
-                "split": "train" if idx < n_train else "test",
-                "files_count": len(files),
-                "test_files_count": len(tests),
-                "files_json": json.dumps(files),
-                "test_files_json": json.dumps(tests),
+    if mode == "reproduce":
+        if not OUT_CSV.exists():
+            raise RuntimeError(f"Frozen dataset missing: {OUT_CSV}. Run with --mode update to acquire.")
+        sha256 = hashlib.sha256(OUT_CSV.read_bytes()).hexdigest()
+        expected = _load_expected_sha256()
+        if expected and sha256 != expected:
+            raise RuntimeError(
+                f"Frozen dataset SHA-256 mismatch: got {sha256}, expected {expected}. "
+                "Do not silently overwrite frozen benchmark data."
+            )
+        with OUT_CSV.open("r", newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                row["commit_index"] = int(row["commit_index"])
+                row["timestamp"] = int(row["timestamp"])
+                row["files_count"] = int(row["files_count"])
+                row["test_files_count"] = int(row["test_files_count"])
+                all_rows.append(row)
+        repos_seen: dict[str, dict] = {}
+        for r in all_rows:
+            entry = repos_seen.setdefault(
+                r["repo"],
+                {"repo": r["repo"], "license": r["license"], "filtered_commits": 0, "train_commits": 0, "test_commits": 0},
+            )
+            entry["filtered_commits"] += 1
+            if r["split"] == "train":
+                entry["train_commits"] += 1
+            else:
+                entry["test_commits"] += 1
+        repo_meta = list(repos_seen.values())
+    else:
+        for cfg in REPOS:
+            commits, head_sha = _extract_repo_commits(cfg)
+            n_train = int(len(commits) * 0.7)
+            repo_meta.append({
+                "repo": cfg["name"],
+                "license": cfg["license"],
+                "pinned_head_sha": head_sha,
+                "filtered_commits": len(commits),
+                "train_commits": n_train,
+                "test_commits": len(commits) - n_train,
             })
+            for idx, c in enumerate(commits):
+                files = sorted(set(c["files"]))
+                tests = [f for f in files if _is_test_file(f)]
+                all_rows.append({
+                    "repo": c["repo"],
+                    "license": c["license"],
+                    "commit_index": idx,
+                    "commit_sha": c["sha"],
+                    "timestamp": c["timestamp"],
+                    "split": "train" if idx < n_train else "test",
+                    "files_count": len(files),
+                    "test_files_count": len(tests),
+                    "files_json": json.dumps(files),
+                    "test_files_json": json.dumps(tests),
+                })
 
-    OUT_CSV.parent.mkdir(parents=True, exist_ok=True)
-    with OUT_CSV.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(all_rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(all_rows)
-    sha256 = hashlib.sha256(OUT_CSV.read_bytes()).hexdigest()
+        OUT_CSV.parent.mkdir(parents=True, exist_ok=True)
+        with OUT_CSV.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(all_rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(all_rows)
+        sha256 = hashlib.sha256(OUT_CSV.read_bytes()).hexdigest()
 
     methods = (
         "popularity",
@@ -316,4 +358,7 @@ def run() -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(), indent=2))
+    parser = argparse.ArgumentParser(description="Multi-Repo Co-Change Benchmark")
+    parser.add_argument("--mode", choices=("reproduce", "update"), default="reproduce")
+    args = parser.parse_args()
+    print(json.dumps(run(mode=args.mode), indent=2))

@@ -62,13 +62,16 @@ test.describe("Impact Grid v6.0 End-to-End Verification", () => {
     await page.goto("/ml-research");
     await expect(page.getByText(/ML Research & Model Governance/i)).toBeVisible();
     await expect(page.getByText(/effort_cocomo_nasa_v1/i)).toBeVisible();
+    await page.waitForLoadState("networkidle");
 
     // Navigate to Scenarios and Reports
     await page.goto("/scenarios");
     await expect(page.getByText(/Monte Carlo/i).first()).toBeVisible();
+    await page.waitForLoadState("networkidle");
 
     await page.goto("/reports");
     await expect(page.getByText(/Reports/i).first()).toBeVisible();
+    await page.waitForLoadState("networkidle");
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("; ")}`).toEqual([]);
     expect(consoleErrors, `Console errors: ${consoleErrors.join("; ")}`).toEqual([]);

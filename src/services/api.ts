@@ -430,4 +430,12 @@ export const api = {
       project_id: projectId,
       change_request_ids: changeRequestIds,
     }),
+  computeCpmSchedule: (
+    projectId: number,
+    tasks: Array<{ id: string; duration_hours: number; depends_on: string[] }>,
+  ) =>
+    post<JsonRecord>("/scenarios/cpm-schedule", {
+      project_id: projectId,
+      tasks,
+    }),
 };
