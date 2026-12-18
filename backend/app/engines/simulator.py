@@ -382,3 +382,99 @@ class ScenarioSimulator:
             "critical_path": critical_path,
             "tasks": out_tasks,
         }
+
+    @staticmethod
+    def compute_rcpsp_schedule(
+        tasks: List[Dict[str, Any]],
+        max_parallel_tasks: int = 2,
+        delay_cost_per_day: float = 0.0,
+    ) -> Dict[str, Any]:
+        """
+        Resource-Constrained Project Scheduling (RCPSP) using critical-path slack priority.
+        Respects both dependency precedence and max_parallel_tasks capacity.
+        """
+        cpm = ScenarioSimulator.compute_cpm_schedule(tasks)
+        if cpm.get("has_cycle") or not tasks:
+            return {
+                "feasible": not cpm.get("has_cycle"),
+                "has_cycle": cpm.get("has_cycle", False),
+                "unconstrained_duration_hours": cpm.get("project_duration_hours", 0.0),
+                "constrained_duration_hours": cpm.get("project_duration_hours", 0.0),
+                "capacity_delay_hours": 0.0,
+                "estimated_cost_of_delay": 0.0,
+                "max_parallel_tasks": max(1, int(max_parallel_tasks)),
+                "tasks": [],
+            }
+
+        cap = max(1, int(max_parallel_tasks))
+        cpm_map = {t["id"]: t for t in cpm["tasks"]}
+        deps_map = {
+            str(t["id"]): [str(d) for d in (t.get("depends_on") or []) if str(d) in cpm_map and str(d) != str(t["id"])]
+            for t in tasks
+        }
+
+        unscheduled = set(cpm_map.keys())
+        running: List[Dict[str, Any]] = []
+        completed: Dict[str, float] = {}
+        scheduled_out: List[Dict[str, Any]] = []
+        now = 0.0
+
+        while unscheduled or running:
+            # Complete tasks finishing at earliest finish time if needed
+            ready = [
+                tid
+                for tid in unscheduled
+                if all(d in completed and completed[d] <= now for d in deps_map[tid])
+            ]
+            # Sort ready tasks by smallest slack (critical path first), then earliest start
+            ready.sort(key=lambda tid: (cpm_map[tid]["slack_hours"], cpm_map[tid]["earliest_start"], tid))
+
+            while ready and len(running) < cap:
+                tid = ready.pop(0)
+                unscheduled.remove(tid)
+                dur = cpm_map[tid]["duration_hours"]
+                finish = round(now + dur, 4)
+                running.append({"id": tid, "start": now, "finish": finish, "duration_hours": dur})
+
+            if not running:
+                break
+            next_t = min(r["finish"] for r in running)
+            now = next_t
+            still_running = []
+            for r in running:
+                if r["finish"] <= now + 1e-9:
+                    completed[r["id"]] = r["finish"]
+                    es_unconstrained = cpm_map[r["id"]]["earliest_start"]
+                    scheduled_out.append({
+                        "id": r["id"],
+                        "duration_hours": r["duration_hours"],
+                        "scheduled_start": round(r["start"], 4),
+                        "scheduled_finish": round(r["finish"], 4),
+                        "unconstrained_earliest_start": es_unconstrained,
+                        "resource_delayed": r["start"] > es_unconstrained + 1e-6,
+                        "is_critical_unconstrained": cpm_map[r["id"]]["is_critical"],
+                    })
+                else:
+                    still_running.append(r)
+            running = still_running
+
+        constrained_dur = round(max((t["scheduled_finish"] for t in scheduled_out), default=0.0), 4)
+        unconstrained_dur = float(cpm["project_duration_hours"])
+        cap_delay = round(max(0.0, constrained_dur - unconstrained_dur), 4)
+        cod = round((cap_delay / 8.0) * max(0.0, float(delay_cost_per_day)), 2)
+
+        return {
+            "feasible": True,
+            "has_cycle": False,
+            "unconstrained_duration_hours": unconstrained_dur,
+            "constrained_duration_hours": constrained_dur,
+            "capacity_delay_hours": cap_delay,
+            "estimated_cost_of_delay": cod,
+            "max_parallel_tasks": cap,
+            "critical_path": cpm["critical_path"],
+            "tasks": sorted(scheduled_out, key=lambda x: (x["scheduled_start"], x["id"])),
+            "assumptions": [
+                f"Capacity limit: at most {cap} concurrent task(s).",
+                "Priority rule: minimum unconstrained CPM slack first (heuristic, not global MILP optimum).",
+            ],
+        }

@@ -211,6 +211,13 @@ describe("Core pages rendering & interactive workflows", () => {
         { id: "CR-102", duration_hours: 24, earliest_start: 16, earliest_finish: 40, latest_start: 16, latest_finish: 40, slack_hours: 0, is_critical: true },
       ],
     });
+    const rcpspSpy = vi.spyOn(api, "computeRcpspSchedule").mockResolvedValue({
+      project_id: 1,
+      feasible: true,
+      max_parallel_tasks: 2,
+      unconstrained_duration_hours: 40,
+      constrained_duration_hours: 40,
+    });
 
     render(
       <MemoryRouter>
@@ -236,6 +243,7 @@ describe("Core pages rendering & interactive workflows", () => {
     fireEvent.click(screen.getByRole("button", { name: /Compute Critical Path/i }));
     await waitFor(() => {
       expect(cpmSpy).toHaveBeenCalled();
+      expect(rcpspSpy).toHaveBeenCalled();
       expect(screen.getByText(/Critical Path Schedule/i)).toBeInTheDocument();
     });
   });

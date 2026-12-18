@@ -417,3 +417,34 @@ async def compute_cpm_schedule(
         "duration_unit": "hours",
         **result,
     }
+
+
+class RCPSPScheduleRequest(BaseModel):
+    project_id: int
+    tasks: list[CPMTaskInput] = Field(min_length=1, max_length=100)
+    max_parallel_tasks: int = Field(default=2, ge=1, le=50)
+    delay_cost_per_day: float = Field(default=0.0, ge=0.0)
+
+
+@router.post("/rcpsp-schedule")
+async def compute_rcpsp_schedule(
+    data: RCPSPScheduleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_access(db, current_user, data.project_id)
+    result = ScenarioSimulator.compute_rcpsp_schedule(
+        [t.model_dump() for t in data.tasks],
+        max_parallel_tasks=data.max_parallel_tasks,
+        delay_cost_per_day=data.delay_cost_per_day,
+    )
+    if result.get("has_cycle"):
+        raise HTTPException(
+            status_code=400,
+            detail="Cyclic task dependencies cannot produce a valid resource-constrained schedule.",
+        )
+    return {
+        "project_id": data.project_id,
+        "duration_unit": "hours",
+        **result,
+    }

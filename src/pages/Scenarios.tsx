@@ -79,6 +79,7 @@ export default function Scenarios() {
   const [runningMulti, setRunningMulti] = useState(false);
   const [cpmResult, setCpmResult] = useState<Record<string, unknown> | null>(null);
   const [runningCpm, setRunningCpm] = useState(false);
+  const [maxParallel, setMaxParallel] = useState<number>(2);
 
   useEffect(() => {
     api
@@ -137,9 +138,12 @@ export default function Scenarios() {
         duration_hours: 16 + (idx % 3) * 8,
         depends_on: idx > 0 && idx % 2 === 0 ? [`CR-${selectedCrIds[idx - 1]}`] : [],
       }));
-      const res = await api.computeCpmSchedule(Number(multiProjectId), tasks);
-      setCpmResult(res);
-      toast.success("Critical Path schedule computed");
+      const [cpmRes, rcpspRes] = await Promise.all([
+        api.computeCpmSchedule(Number(multiProjectId), tasks),
+        api.computeRcpspSchedule(Number(multiProjectId), tasks, maxParallel, 0),
+      ]);
+      setCpmResult({ ...cpmRes, rcpsp: rcpspRes });
+      toast.success("Critical Path & capacity-constrained schedules computed");
     } catch (err: unknown) {
       toast.error((err as Error).message || "Failed to compute Critical Path schedule");
     } finally {
@@ -423,6 +427,18 @@ export default function Scenarios() {
             >
               <Play className="h-4 w-4" /> {runningMulti ? "Simulating..." : `Simulate Combined (${selectedCrIds.length})`}
             </button>
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              Max Parallel:
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={maxParallel}
+                onChange={(e) => setMaxParallel(Math.max(1, Number(e.target.value) || 1))}
+                aria-label="Max parallel tasks"
+                className="w-14 rounded-lg border border-border bg-background px-2 py-1 text-xs text-foreground"
+              />
+            </label>
             <button
               type="button"
               onClick={runCpmSchedule}
@@ -540,6 +556,8 @@ export default function Scenarios() {
               <span className="text-muted-foreground">
                 Critical Path:{" "}
                 {Array.isArray(cpmResult.critical_path) ? (cpmResult.critical_path as string[]).join(" → ") : "—"}
+                {Boolean((cpmResult.rcpsp as Record<string, unknown> | undefined)?.constrained_duration_hours) &&
+                  ` · Capacity-Constrained (${String((cpmResult.rcpsp as Record<string, unknown>).max_parallel_tasks)} parallel): ${String((cpmResult.rcpsp as Record<string, unknown>).constrained_duration_hours)} hrs`}
               </span>
             </div>
             {Array.isArray(cpmResult.tasks) && (

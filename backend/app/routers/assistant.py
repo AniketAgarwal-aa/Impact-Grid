@@ -3,6 +3,10 @@ Evidence-Backed Local-First Engineering Intelligence Assistant (v6.0)
 Read-only, tenant-isolated, zero external LLM dependency, explicit citations.
 """
 
+import math
+import re
+from collections import Counter
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -15,6 +19,48 @@ from ..models import ActualOutcome, ChangeRequest, ImpactAnalysis, Project, Requ
 from ..services.authz import assert_project_access, get_accessible_project_ids
 
 router = APIRouter(prefix="/api/assistant", tags=["Evidence Assistant"])
+
+_INJECTION_RE = re.compile(
+    r"(?:ignore\s+(?:all\s+)?previous\s+instructions|system\s*:|assistant\s*:|<\s*/?\s*script|execute\s+shell|drop\s+table)",
+    flags=re.IGNORECASE,
+)
+
+
+def _sanitize_untrusted_text(text: str, max_len: int = 180) -> str:
+    """Neutralize prompt-injection patterns in untrusted project/repo text."""
+    cleaned = _INJECTION_RE.sub("[redacted-directive]", text or "")
+    cleaned = re.sub(r"[\r\n\t]+", " ", cleaned).strip()
+    return cleaned[:max_len]
+
+
+def _bm25_rank(query: str, docs: list[dict], k1: float = 1.5, b: float = 0.75) -> list[dict]:
+    """Lightweight deterministic BM25 retrieval over authorized project entities."""
+    q_tokens = [t for t in re.findall(r"[a-z0-9_]+", query.lower()) if len(t) >= 2]
+    if not q_tokens or not docs:
+        return []
+    tokenized = [re.findall(r"[a-z0-9_]+", d["text"].lower()) for d in docs]
+    avgdl = sum(len(t) for t in tokenized) / max(1, len(tokenized))
+    n_docs = len(docs)
+    df: Counter[str] = Counter()
+    for toks in tokenized:
+        df.update(set(toks))
+
+    scored = []
+    for doc, toks in zip(docs, tokenized):
+        tf = Counter(toks)
+        dl = len(toks)
+        score = 0.0
+        for qt in set(q_tokens):
+            if qt not in tf:
+                continue
+            idf = math.log((n_docs - df[qt] + 0.5) / (df[qt] + 0.5) + 1.0)
+            num = tf[qt] * (k1 + 1.0)
+            den = tf[qt] + k1 * (1.0 - b + b * dl / max(1.0, avgdl))
+            score += idf * (num / max(1e-9, den))
+        if score > 0:
+            scored.append({**doc, "bm25_score": round(score, 4)})
+    scored.sort(key=lambda x: x["bm25_score"], reverse=True)
+    return scored[:3]
 
 
 class AssistantQueryRequest(BaseModel):
@@ -103,18 +149,30 @@ async def query_assistant(
                 "label": f"ImpactAnalysis #{analysis.id} for CR #{latest_cr.id}",
             })
 
-    # 3. Historical similarity & actual outcomes
+    # 3. BM25 retrieval over authorized requirements & historical similarity
+    bm25_docs = [
+        {"type": "requirement", "id": r.id, "label": f"Req #{r.id}: {_sanitize_untrusted_text(r.title, 80)}", "text": f"{r.title} {r.description or ''}"}
+        for r in reqs
+    ]
+    bm25_hits = _bm25_rank(data.question, bm25_docs)
+    if bm25_hits:
+        answer_parts.append(
+            "Top BM25 requirement evidence: " + "; ".join(f"{h['label']} (score {h['bm25_score']})" for h in bm25_hits) + "."
+        )
+        for h in bm25_hits:
+            citations.append({"type": h["type"], "id": h["id"], "label": h["label"]})
+
     accessible = get_accessible_project_ids(db, current_user)
     similar = HistoricalSimilarityRetriever.find_similar_changes(db, data.question, accessible, top_k=3)
     if similar:
         answer_parts.append(
-            f"Found {len(similar)} similar historical change request(s) in your authorized scope (top match: '{similar[0]['requirement_title']}', similarity {similar[0]['similarity_score']})."
+            f"Found {len(similar)} similar historical change request(s) in your authorized scope (top match: '{_sanitize_untrusted_text(similar[0]['requirement_title'], 80)}', similarity {similar[0]['similarity_score']})."
         )
         for s in similar:
             citations.append({
                 "type": "change_request",
                 "id": s["change_request_id"],
-                "label": f"CR #{s['change_request_id']}: {s['requirement_title']}",
+                "label": f"CR #{s['change_request_id']}: {_sanitize_untrusted_text(s['requirement_title'], 80)}",
             })
 
     outcomes_count = (

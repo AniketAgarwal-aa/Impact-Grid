@@ -246,3 +246,90 @@ class DependencyGraphEngine:
             ),
             "used_fallback_architecture_graph": req_analysis["total_affected_nodes"] == 0,
         }
+
+    @staticmethod
+    def diff_graphs(
+        prev_edges: list[dict[str, Any]],
+        curr_edges: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Compare two dependency edge snapshots for architecture evolution & drift."""
+        def _to_graph(edges: list[dict[str, Any]]) -> nx.DiGraph:
+            g = nx.DiGraph()
+            for e in edges or []:
+                u = str(e.get("from", "")).strip()
+                v = str(e.get("to", "")).strip()
+                if u and v:
+                    g.add_edge(u, v)
+            return g
+
+        g_prev = _to_graph(prev_edges)
+        g_curr = _to_graph(curr_edges)
+
+        prev_nodes = set(g_prev.nodes())
+        curr_nodes = set(g_curr.nodes())
+        prev_e = set(g_prev.edges())
+        curr_e = set(g_curr.edges())
+
+        prev_sccs = {tuple(sorted(c)) for c in nx.strongly_connected_components(g_prev) if len(c) > 1}
+        curr_sccs = {tuple(sorted(c)) for c in nx.strongly_connected_components(g_curr) if len(c) > 1}
+
+        return {
+            "added_nodes": sorted(curr_nodes - prev_nodes),
+            "removed_nodes": sorted(prev_nodes - curr_nodes),
+            "added_edges": [{"from": u, "to": v} for u, v in sorted(curr_e - prev_e)],
+            "removed_edges": [{"from": u, "to": v} for u, v in sorted(prev_e - curr_e)],
+            "new_cycles": [list(c) for c in sorted(curr_sccs - prev_sccs)],
+            "resolved_cycles": [list(c) for c in sorted(prev_sccs - curr_sccs)],
+            "coupling_delta": len(curr_e) - len(prev_e),
+            "prev_edge_count": len(prev_e),
+            "curr_edge_count": len(curr_e),
+        }
+
+    @staticmethod
+    def evaluate_policies(
+        edges: list[dict[str, Any]],
+        rules: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Evaluate configurable architecture boundary & cycle policies against observed edges."""
+        default_rules = [
+            {"id": "no_ui_to_db", "forbidden_from": "frontend", "forbidden_to": "database", "severity": "high", "reason": "UI/presentation layers should not couple directly to database modules."},
+            {"id": "no_ui_to_models", "forbidden_from": "src", "forbidden_to": "models", "severity": "medium", "reason": "Frontend modules should communicate via API contracts rather than ORM models."},
+        ]
+        active_rules = rules if rules is not None else default_rules
+        violations: list[dict[str, Any]] = []
+        g = nx.DiGraph()
+
+        for e in edges or []:
+            u = str(e.get("from", "")).strip()
+            v = str(e.get("to", "")).strip()
+            if not u or not v:
+                continue
+            g.add_edge(u, v)
+            u_low, v_low = u.lower(), v.lower()
+            for r in active_rules:
+                f_from = str(r.get("forbidden_from", "")).lower()
+                f_to = str(r.get("forbidden_to", "")).lower()
+                if f_from and f_to and f_from in u_low and f_to in v_low:
+                    violations.append({
+                        "policy_id": r.get("id", "custom_rule"),
+                        "severity": r.get("severity", "medium"),
+                        "edge": {"from": u, "to": v},
+                        "evidence_file": e.get("evidence_file"),
+                        "reason": r.get("reason", "Restricted dependency boundary"),
+                    })
+
+        sccs = [sorted(c) for c in nx.strongly_connected_components(g) if len(c) > 1]
+        for scc in sccs:
+            violations.append({
+                "policy_id": "no_dependency_cycles",
+                "severity": "medium",
+                "nodes": scc,
+                "reason": f"Cyclic dependency detected across modules: {', '.join(scc)}",
+            })
+
+        return {
+            "total_edges_checked": g.number_of_edges(),
+            "violation_count": len(violations),
+            "violations": violations,
+            "is_compliant": len(violations) == 0,
+        }

@@ -438,4 +438,20 @@ export const api = {
       project_id: projectId,
       tasks,
     }),
+  computeRcpspSchedule: (
+    projectId: number,
+    tasks: Array<{ id: string; duration_hours: number; depends_on: string[] }>,
+    maxParallelTasks = 2,
+    delayCostPerDay = 0,
+  ) =>
+    post<JsonRecord>("/scenarios/rcpsp-schedule", {
+      project_id: projectId,
+      tasks,
+      max_parallel_tasks: maxParallelTasks,
+      delay_cost_per_day: delayCostPerDay,
+    }),
+  diffArchitecture: (projectId: number) =>
+    post<JsonRecord>("/repo-intel/architecture-diff", { project_id: projectId }),
+  checkArchitecturePolicies: (projectId: number) =>
+    post<JsonRecord>("/repo-intel/policy-check", { project_id: projectId }),
 };

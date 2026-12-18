@@ -4,6 +4,7 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -510,3 +511,62 @@ async def analyze_github_pr(
     db.add(snap)
     db.commit()
     return {"snapshot_id": snap.id, **report}
+
+
+class ArchitectureDiffRequest(BaseModel):
+    project_id: int
+    prev_edges: list[dict[str, Any]] | None = None
+    curr_edges: list[dict[str, Any]] | None = None
+
+
+@router.post("/repo-intel/architecture-diff")
+async def diff_project_architecture(
+    data: ArchitectureDiffRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_access(db, current_user, data.project_id)
+    prev_e = data.prev_edges
+    curr_e = data.curr_edges
+    if prev_e is None or curr_e is None:
+        snaps = (
+            db.query(RepositorySnapshot)
+            .filter(RepositorySnapshot.project_id == data.project_id)
+            .order_by(RepositorySnapshot.created_at.desc())
+            .limit(2)
+            .all()
+        )
+        curr_e = json.loads(snaps[0].graph_json or "[]") if len(snaps) >= 1 else []
+        prev_e = json.loads(snaps[1].graph_json or "[]") if len(snaps) >= 2 else []
+    return {
+        "project_id": data.project_id,
+        **DependencyGraphEngine.diff_graphs(prev_e, curr_e),
+    }
+
+
+class PolicyCheckRequest(BaseModel):
+    project_id: int
+    rules: list[dict[str, str]] | None = None
+    edges: list[dict[str, Any]] | None = None
+
+
+@router.post("/repo-intel/policy-check")
+async def check_architecture_policies(
+    data: PolicyCheckRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    assert_project_access(db, current_user, data.project_id)
+    edges = data.edges
+    if edges is None:
+        snap = (
+            db.query(RepositorySnapshot)
+            .filter(RepositorySnapshot.project_id == data.project_id)
+            .order_by(RepositorySnapshot.created_at.desc())
+            .first()
+        )
+        edges = json.loads(snap.graph_json or "[]") if snap else []
+    return {
+        "project_id": data.project_id,
+        **DependencyGraphEngine.evaluate_policies(edges, rules=data.rules),
+    }

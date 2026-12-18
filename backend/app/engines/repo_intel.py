@@ -6,6 +6,7 @@ NEVER executes repository code and NEVER transmits private code to external AI A
 """
 
 import ast
+import hashlib
 import json
 import re
 import subprocess
@@ -171,6 +172,8 @@ class RepositoryIntelligenceEngine:
             "co_changes": top_co,
         }
 
+    PARSER_VERSION = "6.1.0"
+
     @classmethod
     def analyze_local_repository(
         cls,
@@ -178,6 +181,7 @@ class RepositoryIntelligenceEngine:
         change_keywords: list[str] | None = None,
         affected_modules: list[str] | None = None,
         max_files: int = 400,
+        previous_cache: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         root = Path(repo_path).resolve()
         if not root.exists() or not root.is_dir():
@@ -189,6 +193,14 @@ class RepositoryIntelligenceEngine:
         packages: dict[str, list[str]] = {"python": [], "npm": []}
         module_graph = nx.DiGraph()
         module_files: dict[str, list[str]] = defaultdict(list)
+        prev_files = (
+            (previous_cache or {}).get("files", {})
+            if isinstance(previous_cache, dict) and previous_cache.get("parser_version") == cls.PARSER_VERSION
+            else {}
+        )
+        new_file_cache: dict[str, dict[str, Any]] = {}
+        cache_hits = 0
+        cache_misses = 0
 
         req_txt = root / "backend" / "requirements.txt"
         if not req_txt.exists():
@@ -248,8 +260,20 @@ class RepositoryIntelligenceEngine:
                 test_files.append(rel)
 
             info: dict[str, Any] = {"path": rel, "module": bucket, "size_bytes": path.stat().st_size}
+            try:
+                content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                content_hash = ""
+            cached_entry = prev_files.get(rel) if content_hash else None
             if path.suffix == ".py":
-                parsed = cls._parse_python_file(path)
+                if cached_entry and cached_entry.get("sha256") == content_hash and isinstance(cached_entry.get("parsed"), dict):
+                    parsed = cached_entry["parsed"]
+                    cache_hits += 1
+                else:
+                    parsed = cls._parse_python_file(path)
+                    cache_misses += 1
+                if content_hash:
+                    new_file_cache[rel] = {"sha256": content_hash, "parsed": parsed}
                 info.update(parsed)
                 for rt in parsed["routes"]:
                     api_endpoints.append({"file": rel, "route": rt})
@@ -258,7 +282,14 @@ class RepositoryIntelligenceEngine:
                     if target_bucket != bucket:
                         module_graph.add_edge(bucket, target_bucket, evidence=rel)
             elif path.suffix in (".ts", ".tsx", ".js", ".jsx"):
-                parsed = cls._parse_ts_file(path)
+                if cached_entry and cached_entry.get("sha256") == content_hash and isinstance(cached_entry.get("parsed"), dict):
+                    parsed = cached_entry["parsed"]
+                    cache_hits += 1
+                else:
+                    parsed = cls._parse_ts_file(path)
+                    cache_misses += 1
+                if content_hash:
+                    new_file_cache[rel] = {"sha256": content_hash, "parsed": parsed}
                 info.update(parsed)
                 for imp in parsed["imports"]:
                     target_bucket = cls._module_bucket(imp)
@@ -332,6 +363,13 @@ class RepositoryIntelligenceEngine:
             "potentially_affected_tests": (matched_tests or test_files)[:25],
             "ranked_tests": ranked_tests[:25],
             "estimated_blast_radius_files": len(matched_files),
+            "incremental_stats": {
+                "parser_version": cls.PARSER_VERSION,
+                "cache_hits": cache_hits,
+                "cache_misses": cache_misses,
+                "deleted_files": sorted(set(prev_files.keys()) - set(new_file_cache.keys()))[:40],
+            },
+            "file_cache": {"parser_version": cls.PARSER_VERSION, "files": new_file_cache},
             "confidence_and_limitations": {
                 "analysis_type": "read_only_static_ast_and_git_churn",
                 "limitations": [

@@ -121,6 +121,24 @@ Across `387` filtered commits (`118` chronological held-out test commits, `targe
 
 **Key Findings**: Combining time-decayed co-change with module-directory and global-popularity cold-start fallback (`hybrid_temporal_popularity`) achieves `QueryCov = 1.0000`, the strongest top-1 ranking (`Hit Rate@1 = 0.3162`, `MRR@5 = 0.3846`, `nDCG@5 = 0.3061`, `Precision@5 = 0.1613`), and `Recall@5 = 0.2952` (vs `popularity = 0.2995`). The remaining `27.92%` unreachable targets (`1 - 0.7208`) are newly introduced cold-start files absent from prior commits. Structural AST/dependency analysis therefore remains primary in production, with `hybrid_temporal_popularity` as an auxiliary ranking signal.
 
+### 6.6 Advanced Graph & Learned Co-Change Ranking (`develop/advanced-intelligence`)
+
+To test whether graph-propagation or supervised learning-to-rank improves upon `hybrid_temporal_popularity` without test-set leakage, `ml/research_advanced_ranking.py` evaluates a chronological **55% / 15% / 30%** train/validation/test split on the frozen `multi_repo_cochange_observed.csv` dataset (`sha256: e57895758b9b88f5ed0f630605d3405551141eb6a4696cfeb5977f1eaa06ff06`, `1,368` training pairs, `118` held-out test commits, runtime `2.765s`, outputs recorded in `ml/advanced_ranking_report.json`).
+
+- **Validation Decay Selection (`val_mrr_at_5`)**: Exponential decay `exp_tau_7` (`0.2434`) outperformed `exp_tau_14` (`0.2335`), `exp_tau_30` (`0.2253`), `exp_tau_60` (`0.2167`), `hyperbolic_tau_7` (`0.2181`), and `hyperbolic_tau_60` (`0.2316`) on the validation split and was selected before test evaluation.
+
+| Method | Hit Rate@1 | Hit Rate@5 | Recall@5 | Precision@5 | MRR@5 | nDCG@5 | Query Cov | Status |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `personalized_pagerank` | **0.3360** | 0.4426 | 0.2489 | 0.1263 | 0.3764 | 0.2683 | 0.7208 | Research / Auxiliary |
+| `hybrid_temporal_popularity` (`exp_tau_7`) | 0.3179 | 0.5275 | 0.2984 | **0.1613** | **0.3866** | **0.3086** | **1.0000** | Retained Baseline |
+| `temporal_cochange` | 0.3033 | 0.4536 | 0.2729 | 0.1405 | 0.3533 | 0.2837 | 0.7208 | Baseline |
+| `popularity` | 0.1437 | **0.5522** | **0.2995** | 0.1460 | 0.3020 | 0.2548 | **1.0000** | Baseline |
+| `adamic_adar` | 0.2575 | 0.4227 | 0.2243 | 0.1218 | 0.3172 | 0.2330 | 0.7208 | Baseline |
+| `learned_logistic_ranker` | 0.1432 | 0.2514 | 0.1234 | — | 0.1800 | — | **1.0000** | **Rejected (Negative Result)** |
+| `learned_histgb_ranker` | 0.0393 | 0.2760 | 0.1078 | — | 0.1127 | — | **1.0000** | **Rejected (Negative Result)** |
+
+**Honest Interpretation**: `personalized_pagerank` achieves the highest top-1 precision (`Hit Rate@1 = 0.3360`), while `hybrid_temporal_popularity` (`exp_tau_7`) delivers the strongest overall ranking (`MRR@5 = 0.3866`, `nDCG@5 = 0.3086`) with `1.0000` query coverage. Both supervised pointwise rankers (`learned_logistic_ranker`, `learned_histgb_ranker`) degrade ranking quality on sparse co-change graphs and are explicitly **rejected** from production deployment.
+
 ---
 
 ## 7. Threats to Validity, Ethics & Limitations
